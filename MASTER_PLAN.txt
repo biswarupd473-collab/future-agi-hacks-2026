@@ -1,0 +1,672 @@
+=====================================================================
+AI HIRING AGENT - MASTER PLAN (ALL IN ONE)
+Future AGI Hacks (Geek Room x Future AGI) - Track 03: Hiring and people
+Owner: Biswarup Das
+Date written: 17 Dec 2026
+=====================================================================
+
+HOW TO USE THIS FILE
+- Sections 1-3 explain WHAT we build and WHY (problem + theory).
+- Sections 4-8 explain HOW it works (core logic, tools, DSA, APIs, data).
+- Section 9 splits the work: MY WORK vs BUILDING AGENT'S WORK.
+- Section 10 is the step-by-step PROMPT PLAN. Copy one prompt at a time
+  into your coding agent (Claude Code / Cursor / Copilot). Finish and test
+  one prompt before starting the next.
+- Sections 11-17: tracing and evals (bonus), test data, timeline, demo,
+  submission, risks, open decisions.
+
+KEY DATES (from the participant guide)
+- 20 Dec : tracks live, build starts
+- 31 Dec : registrations close, 11:59 PM IST   <-- REGISTER FIRST
+- 7 Jan  : project submission, 11:59 PM
+- 9-10 Jan: Round 1 (mentors help)
+- 16 Jan : final round
+
+
+=====================================================================
+1. PROBLEM STATEMENT (Track 03 - Hiring and people)
+=====================================================================
+Hackathon rule: build any agent that solves a real problem and works
+live. Theme for every track: "AI agents hallucinate. Build ones that
+don't. Show how your agent avoids or catches its own mistakes."
+
+Track 03 problem:
+Recruiters spend hours on screening, scheduling and follow-ups, and
+candidates wait weeks for an answer.
+
+Ideas the guide gives: screening that explains every score against the
+job description; an interview scheduler; an onboarding buddy.
+
+Judges will ask:
+- Can a recruiter see WHY the agent made each call?
+- How do you keep it fair (no screening on age, gender, college name
+  or photos)?
+
+Judging weights:
+- Real problem, real value ........ 25%
+- Works live (no faked steps) ...... 25%
+- Doesn't hallucinate .............. 25%
+- Agent design (tools, memory,
+  planning, human approval) ........ 25%
+- Bonus: Future AGI tracing + evals  +10
+
+OUR PROBLEM STATEMENT (in our words)
+Small teams, clubs and businesses hire people by reading resumes and
+guessing. Resumes show what a person CLAIMS, not what they can DO. The
+hirer cannot easily check skill, honesty, mindset, and how a person
+handles many hard problems. We build an agent that:
+(1) learns exactly what the employer needs,
+(2) interviews every candidate through one private link,
+(3) gathers evidence for each quality,
+(4) explains every score,
+(5) lets the HUMAN make the final decision.
+
+
+=====================================================================
+2. THE PRODUCT IN ONE PAGE (user flow)
+=====================================================================
+EMPLOYER SIDE
+ 1. Employer opens the app and uploads/enters the INTAKE:
+    - Pictures: photos or screenshots of job notes, a job poster, a
+      workplace/task example, a handwritten requirement list.
+      (These are EMPLOYER pictures. We never use candidate photos.)
+    - Conditions: role, work description, hours, location/remote,
+      pay range, must-haves, deal-breakers, start date.
+    - Metrics: what success looks like (for example tasks per week,
+      response time, quality bar) and how much each quality matters
+      (weights).
+ 2. Agent reads everything (text + pictures), writes a ROLE BRIEF and a
+    SCORECARD, and asks questions if something is unclear.
+ 3. Employer reviews and APPROVES the brief and scorecard.
+ 4. Agent generates an INTERVIEW LINK (unique, hard to guess, can
+    expire). Employer shares it with candidates.
+
+CANDIDATE SIDE
+ 5. Candidate opens the link, sees what the interview is, gives consent.
+ 6. Interview agent talks to the candidate in stages (background,
+    small job-like task, consistency questions, situation questions,
+    multitasking task). The agent REMEMBERS the role brief, the
+    scorecard, the rules from our PDFs, and everything the candidate has
+    said so far.
+
+BACK TO EMPLOYER
+ 7. Agent builds a REPORT per candidate: score per quality, evidence
+    quotes, flags, confidence, "not enough evidence" where needed.
+ 8. Dashboard shows a ranked list. Employer decides: shortlist, ask
+    more, or reject. Agent drafts replies; human approves before send.
+
+
+=====================================================================
+3. THEORY (from the Hiring Agent Theory PDF)
+=====================================================================
+3.1 Main goal
+Help a hirer find people they can trust to do the work, faster and
+fairer. The agent collects evidence and explains it. The human always
+makes the final decision.
+
+3.2 The agent IS / IS NOT
+IS: careful assistant, evidence collector, explainer, honest about
+    uncertainty ("not enough evidence").
+IS NOT: the decision maker, a judge of personality from a photo or
+    name, a silent rejecter, a tool that guesses or invents facts.
+
+3.3 The 8-step hiring journey
+ 1. Understand the job (role brief)
+ 2. Build the scorecard (what "good" looks like)
+ 3. Screen applications (reasons for every score, blind to age,
+    gender, college name, photo)
+ 4. Check real skill (small job-like task; proof beats words)
+ 5. Check honesty (find gaps and mismatches; flag, never accuse)
+ 6. Check mindset (situation questions, pressure, feedback)
+ 7. Explain and recommend (ranked list, evidence, confidence, doubts)
+ 8. Keep candidates informed (drafted replies, scheduling)
+
+3.3b How the 8 steps appear in the build
+ Step 1-2 -> employer intake + scorecard (Prompts 3-4)
+ Step 3   -> redaction + resume screening (Prompt 6)
+ Step 4   -> skill task (Prompt 7)
+ Step 5   -> consistency checks (Prompt 8)
+ Step 6   -> situation questions (Prompt 7)
+ Step 7   -> scoring + report (Prompts 9-10)
+ Step 8   -> candidate messages (Prompt 11)
+
+3.4 The 7 qualities (your own hiring checklist)
+ Q1 Clear need ................. role brief approved by employer
+ Q2 Skill you can believe in ... job-like task + work samples
+ Q3 Enough education/experience  training, courses, past work vs need
+                                 (skills learned, not college name)
+ Q4 Honesty .................... consistency across resume, task,
+                                 interview; flags for a human
+ Q5 Mentality and attitude ..... ownership, learning, feedback
+ Q6 Handles many problems ...... multi-part task, prioritisation
+ Q7 Calm under hard work, but
+    human ...................... steady thinking, honest limits, keeps
+                                 delivering (not a robot)
+Honest note: honesty and mentality cannot be measured perfectly by
+anyone. The agent shows EVIDENCE and CONFIDENCE. It never claims to
+detect lies.
+
+3.5 Fairness rules
+- Blind screening: age, gender, college name, photos hidden from scoring.
+- Same questions and same scorecard for every candidate.
+- No silent rejection: every low score has a readable reason.
+- Human approval before anyone is rejected or hired.
+
+3.6 How the agent avoids mistakes (hallucination control)
+- Evidence only: every score points to something the candidate wrote
+  or said (quote + turn number).
+- "Not enough evidence" is an allowed answer.
+- Second check: a separate checker agent rejects scores without evidence.
+- Confidence level on each recommendation (high / medium / low).
+- Unclear or risky cases go to the human.
+
+
+=====================================================================
+4. CORE LOGIC
+=====================================================================
+4.1 Main modules
+ A. INTAKE READER   - reads text + pictures + files, produces role brief
+ B. SCORECARD MAKER - turns brief + metrics into qualities, weights,
+                      question plan, and what counts as good evidence
+ C. LINK MANAGER    - creates/validates/expires interview links
+ D. MEMORY BUILDER  - builds the memory pack for the interview agent
+ E. INTERVIEW AGENT - runs the interview as a state machine
+ F. EVIDENCE LEDGER - stores every piece of evidence per quality
+ G. SCORER          - weighted score per quality from the ledger
+ H. CHECKER         - verifies each score has real evidence
+ I. REPORT BUILDER  - ranked list, reasons, flags, confidence
+ J. HUMAN GATE      - employer approves before decisions/messages
+
+4.2 Memory design ("remember everything from the PDFs")
+Three layers:
+ Layer 1 PINNED MEMORY (always given to the agent):
+   role brief, scorecard, conditions, metrics, fairness rules, and the
+   core rules from the theory PDF and problem statement PDF (short
+   version, written as instructions).
+ Layer 2 KNOWLEDGE BASE (looked up when needed):
+   the full text of the theory PDF, the problem statement PDF, and the
+   employer's uploaded files, split into small chunks with embeddings.
+   If these files are small, they can also be pasted fully into the
+   prompt. Retrieval is for when they get big.
+ Layer 3 CONVERSATION MEMORY:
+   full transcript + running Evidence Ledger + short summaries of old
+   turns when the chat gets long. The ledger is the real memory: it
+   keeps "quality -> evidence quotes -> turn ids".
+
+4.3 Interview state machine
+ STATES: INTRO -> CONSENT -> BACKGROUND -> SKILL_TASK -> CONSISTENCY
+         -> SITUATIONS -> MULTITASK -> CLOSING -> DONE
+ Rules:
+ - Each state has a goal (which qualities it must collect evidence for).
+ - After each answer the agent updates the ledger.
+ - If a quality still has too little evidence and follow-ups used < 2,
+   ask a follow-up in the same state. Otherwise move on.
+ - If the candidate is silent/off-topic, repeat once, then move on and
+   mark "not enough evidence".
+ - Candidate can pause and resume the same link (progress saved).
+ - Hard time limit (for example 25-30 minutes total).
+
+4.4 Scoring logic
+ - Each quality gets a score 0-5 AND a confidence (high/medium/low)
+   AND evidence list.
+ - If evidence is missing: score = "INSUFFICIENT EVIDENCE" (not 0).
+ - Final = sum(weight x score) over qualities that have evidence, shown
+   together with "coverage" (how much of the scorecard had evidence).
+ - Ranking: by final score, ties broken by confidence and coverage.
+ - Honesty flags NEVER lower the score automatically. They go to the
+   human as "ask about this".
+
+4.5 Checker (second agent) logic
+ For each score the checker asks: does each quoted evidence really
+ appear in the transcript? Does it support the score? If not, the
+ score is rejected and re-done or set to "insufficient evidence".
+
+4.6 Blind screening logic
+ - A redaction step removes name, age, gender words, college name,
+   photo, and similar from the text used for scoring.
+ - The scorer only sees the redacted copy.
+ - Employer can view the original in the report (after scoring), so
+   fairness is kept at the scoring step.
+
+4.7 Human-in-the-loop points
+ - Approve role brief and scorecard.
+ - Approve any message sent to a candidate.
+ - Final decision on every candidate.
+
+
+=====================================================================
+5. TOOLS USED
+=====================================================================
+Core build (simple, student-friendly):
+ - Language/backend: Python 3.11+ with FastAPI
+ - Front end: simple HTML + JavaScript pages (or Next.js if you prefer)
+ - Database: SQLite (easy), can move to Supabase/Postgres later
+ - LLM: one provider key (Claude, OpenAI, Gemini or Groq)
+ - Vision-capable model: to read employer pictures (job notes etc.)
+ - PDF reading: pypdf or pdfplumber
+ - Embeddings + search (optional): Chroma or FAISS
+ - Hosting for live demo: Render / Railway / Vercel (free tiers)
+ - Config: .env file for keys (never commit it)
+
+Hackathon bonus tools (Future AGI):
+ - traceAI (tracing): pip install fi-instrumentation-otel + the
+   package for your LLM provider (for example traceai-openai or
+   traceAI-anthropic)
+ - ai-evaluation (evals): pip install ai-evaluation, use evaluate()
+   with "faithfulness" and hallucination-style checks
+
+Optional:
+ - Omega (Future AGI framework): good for long-running agents, crews,
+   guardrails. Optional. Start with plain Python first; try Omega only
+   if you have spare time. Check its docs before depending on it.
+ - Email: SMTP or a provider like Resend (for candidate messages)
+ - Calendar: Google Calendar API (only for scheduling, optional)
+
+Dev tools:
+ - Git + GitHub (public repo), VS Code, a coding agent
+   (Claude Code / Cursor / Copilot), Postman or curl for API tests.
+
+
+=====================================================================
+6. DSA (data structures and algorithms) USED
+=====================================================================
+ - Hash map / dictionary: link token -> interview session; quality ->
+   evidence list.
+ - State machine (graph of states): the interview flow.
+ - Queue: question queue for each state; follow-up questions are pushed
+   to the front.
+ - Stack / sliding window: keep the last N turns in the prompt, older
+   turns summarised.
+ - Arrays + weighted sum: scoring per quality and final score.
+ - Sorting / heap (top-K): ranking candidates, showing the top ones.
+ - Set operations: match candidate skills vs required skills
+   (must-have vs nice-to-have).
+ - Regex / string matching: redaction of names, emails, phone numbers,
+   age and gender words.
+ - Cosine similarity + nearest-neighbour search: finding relevant PDF
+   chunks (retrieval) and checking that a quote supports a claim.
+ - Chunking (sliding window with overlap): splitting PDFs for retrieval.
+ - JSON schema validation: scorecard and report must match a fixed
+   format so the app never breaks.
+ - Cryptographically random tokens + expiry timestamps: safe links.
+
+
+=====================================================================
+7. APIs USED
+=====================================================================
+EXTERNAL APIs
+ 1. LLM chat API (text) - interview, scoring, checker, drafting
+ 2. LLM vision input (images) - read employer pictures
+ 3. Embeddings API (optional) - for the knowledge base
+ 4. Future AGI tracing/eval APIs - traces and eval scores (bonus)
+ 5. Email API/SMTP (optional) - candidate messages
+ 6. Google Calendar API (optional) - interview scheduling
+ 7. Speech-to-text API (optional, later) - voice answers
+
+OUR OWN API (internal REST endpoints)
+ POST /employer/intake            upload text + pictures + metrics
+ GET  /employer/brief/{role_id}   see generated brief + scorecard
+ POST /employer/approve/{role_id} approve brief and scorecard
+ POST /employer/link/{role_id}    create interview link
+ GET  /interview/{token}          open interview page (validates token)
+ POST /interview/{token}/consent  candidate consent
+ POST /interview/{token}/answer   send an answer, get the next question
+ GET  /report/{role_id}           ranked list of candidates
+ GET  /report/{role_id}/{cand_id} one candidate with all evidence
+ POST /decision/{cand_id}         employer decision (human gate)
+ POST /message/{cand_id}/draft    draft a candidate message
+ POST /message/{cand_id}/send     send after approval
+
+
+=====================================================================
+8. DATA WE STORE (simple tables)
+=====================================================================
+ roles(id, title, brief_json, conditions_json, metrics_json,
+       approved, created_at)
+ role_files(id, role_id, type[image|pdf|text], path, extracted_text)
+ scorecards(id, role_id, qualities_json, weights_json, question_plan_json)
+ links(token, role_id, expires_at, max_uses, used_count)
+ candidates(id, role_id, redacted_text, original_text, consent, status)
+ interview_turns(id, candidate_id, state, speaker, text, turn_no)
+ evidence(id, candidate_id, quality, quote, turn_no, strength)
+ scores(id, candidate_id, quality, score, confidence, reason,
+        checker_status)
+ flags(id, candidate_id, type, note)
+ decisions(id, candidate_id, decision, by_human, time)
+ Delete option: candidate data can be deleted on request.
+
+
+=====================================================================
+9. DIVISION OF WORK
+=====================================================================
+9.1 MY WORK (Biswarup) - things only a human can do
+ - Register for the hackathon before 31 Dec.
+ - Decide the demo role (for example "club core-team member" or
+   "intern for a small shop") and the 3 most important qualities.
+ - Talk to at least 2-3 REAL hirers (club lead, placement cell, shop
+   owner) and write down what they said. Judges ask "have you talked
+   to a user?".
+ - Collect real intake material: job notes, pictures, conditions,
+   metrics from that hirer.
+ - Write or collect the 10 test candidates (can be fake but realistic).
+ - Get API keys (LLM, Future AGI) and keep them in .env.
+ - Run and test each prompt's result. Read the code that is written.
+ - Review the interview questions: are they fair and sensible?
+ - Run the evals, read the traces, pick ONE thing to fix from them.
+ - Record the 2-3 minute demo video, write the README, submit.
+
+9.2 BUILDING AGENT'S WORK (coding agent / AI assistant) - what the
+    agent does for you
+ - Writes the code for each module, one prompt at a time.
+ - Writes the prompts for the interview agent, scorer and checker.
+ - Writes tests and the eval script.
+ - Adds tracing code.
+ - Writes the README draft and setup steps.
+ - Fixes bugs when you paste errors.
+ Rules for working with the coding agent:
+ - One prompt at a time. Test. Commit to Git. Then next prompt.
+ - Ask it to explain code in simple words so you understand it.
+ - Never let it hide keys in the repo.
+ - If it invents a library or function that does not exist, ask it to
+   check the official docs.
+
+9.3 SHARED
+ - Decisions on fairness rules and what needs human approval.
+ - Final polish of the demo.
+
+
+=====================================================================
+10. STEP-BY-STEP PROMPT PLAN
+=====================================================================
+Paste the "CONTEXT BLOCK" at the start of every new coding-agent
+session, then the prompt you are on.
+
+------------- CONTEXT BLOCK (paste first, every session) -------------
+I am building an AI Hiring Agent for the Future AGI Hacks hackathon,
+Track 03 (Hiring and people). Goal: an employer gives pictures,
+conditions and metrics for a job. The agent builds a role brief and a
+scorecard, then creates a private interview link. Candidates open the
+link and are interviewed by an agent that remembers the role brief,
+the scorecard and our rules. The agent gathers evidence per quality,
+scores with reasons, and the human employer makes the final decision.
+Rules: (1) every score must cite evidence (quote + turn number);
+(2) "insufficient evidence" is allowed; (3) blind scoring: hide name,
+age, gender, college name, photos; (4) same questions for all;
+(5) human approves briefs, messages and decisions; (6) keys only in
+.env; (7) keep code simple and commented, I am a first-year student;
+(8) tech: Python, FastAPI, SQLite, simple HTML/JS front end.
+Explain what you did in simple words after each step.
+----------------------------------------------------------------------
+
+PROMPT 0 - Project setup
+ "Create the project structure: backend (FastAPI), frontend (simple
+ HTML/JS), db (SQLite), prompts folder, tests folder, .env.example,
+ .gitignore (ignore .env), README skeleton. Add a /health endpoint.
+ Show me how to run it."
+ Done when: /health returns OK and the repo is on GitHub (public).
+
+PROMPT 1 - Database
+ "Create the SQLite tables listed in my plan (roles, role_files,
+ scorecards, links, candidates, interview_turns, evidence, scores,
+ flags, decisions). Add simple functions to create and read rows. Add a
+ small test that creates a role and reads it back."
+ Done when: the test passes.
+
+PROMPT 2 - LLM helper and prompt files
+ "Create one helper function to call the LLM with a system prompt and
+ messages, with retries and a timeout. Add a second helper that makes
+ the model return JSON and validates it against a schema (retry once if
+ invalid). Keep each prompt in its own text file in /prompts."
+ Done when: a test call returns valid JSON.
+
+PROMPT 3 - Employer intake (pictures + conditions + metrics)
+ "Build POST /employer/intake and a simple form page. Inputs: role
+ title, work description, conditions (hours, location, pay range,
+ must-haves, deal-breakers), metrics (success measures and a weight for
+ each of the 7 qualities), and uploaded pictures/PDFs/text. Use the
+ vision model to read pictures and extract the text and requirements.
+ Save files and extracted text. If something important is missing,
+ return a list of clarifying questions instead of guessing."
+ Done when: I upload a photo of job notes and see the extracted text.
+
+PROMPT 4 - Role brief and scorecard
+ "From the intake, generate (a) a ROLE BRIEF in plain language and
+ (b) a SCORECARD in JSON: the 7 qualities, a weight for each (from my
+ metrics), what good evidence looks like for each quality, and a plan of
+ questions and tasks for each interview stage. Add a page where the
+ employer can edit and APPROVE it. Nothing continues until approved.
+ Rule: do not invent facts that are not in the intake; mark unknowns."
+ Done when: I can approve a brief and see the scorecard stored.
+
+PROMPT 5 - Interview link
+ "Build POST /employer/link/{role_id}. Generate a long random token,
+ store expiry and max uses, and return a URL. Build GET
+ /interview/{token} that validates the token and shows the interview
+ intro and consent page. Reject expired/invalid/over-used tokens with a
+ clear message. Only approved roles can get a link."
+ Done when: a valid link opens the page and a fake token is refused.
+
+PROMPT 6 - Memory pack + blind redaction
+ "Build the MEMORY BUILDER: it assembles (1) pinned memory = role brief,
+ scorecard, conditions, metrics, fairness rules, and the core rules
+ from my theory PDF and problem statement; (2) a knowledge base from
+ the PDFs and employer files, split into small overlapping chunks (add
+ embeddings + retrieval only if needed; for small files just include
+ the full text); (3) conversation memory with a sliding window and
+ summaries. Also build the REDACTION step: remove name, email, phone,
+ age, gender words, college name and photo references from candidate
+ text; keep the original separately. The scorer must only get the
+ redacted copy. Add tests with sample text."
+ Done when: a test shows the redacted text has no name or college.
+
+PROMPT 7 - Interview agent (state machine)
+ "Build the interview engine as a state machine: INTRO, CONSENT,
+ BACKGROUND, SKILL_TASK, CONSISTENCY, SITUATIONS, MULTITASK, CLOSING,
+ DONE. Each state has a goal and a list of qualities it collects
+ evidence for. POST /interview/{token}/answer takes an answer and
+ returns the next question. After every answer, extract evidence
+ (quote + turn number + quality) into the Evidence Ledger. Ask up to 2
+ follow-ups if evidence for a quality is too thin. Save progress so
+ the candidate can resume. Keep questions identical in structure for
+ all candidates. Add a time limit. The agent must use only the role
+ brief and scorecard for what the job needs, and must never ask about
+ age, gender, religion, family or college name."
+ Done when: I can finish a full interview in the browser.
+
+PROMPT 8 - Consistency checks (honesty)
+ "Add a consistency step: compare the candidate's resume claims, task
+ answers and interview answers. Create FLAGS like 'dates do not match'
+ or 'claimed skill not shown in task'. Flags must quote both sides.
+ Flags never change the score; they are shown to the employer as
+ 'please ask about this'. Never accuse the candidate of lying."
+ Done when: a planted mismatch in a test candidate creates a flag.
+
+PROMPT 9 - Scorer and checker
+ "Build the SCORER: for each quality, read the evidence ledger and the
+ scorecard and return score 0-5, confidence, and reason, or
+ 'INSUFFICIENT EVIDENCE'. Then build the CHECKER as a separate call:
+ for each score, verify the quoted evidence exists in the transcript
+ and supports the score; reject or fix weak ones. Compute the weighted
+ final score over qualities that have evidence and the coverage
+ percentage. Return JSON that matches a fixed schema."
+ Done when: a made-up quote gets rejected by the checker in a test.
+
+PROMPT 10 - Report and dashboard
+ "Build GET /report/{role_id} and a dashboard: ranked list of
+ candidates with final score, coverage, confidence and top flags. Build
+ a candidate page with each quality, its score, reason, evidence quotes
+ and turn numbers, and the flags. Add buttons: Shortlist / Ask more /
+ Reject, which call POST /decision (human gate)."
+ Done when: I can open a ranked list and click into one candidate.
+
+PROMPT 11 - Candidate messages and scheduling (human approved)
+ "Add message drafting: thank-you, shortlist, not-selected with a
+ respectful short reason based on the evidence, and an interview
+ scheduling message. Drafts must be approved by the employer before
+ sending. Add a simple 'copy' button first; email sending is optional."
+ Done when: I can approve and copy a drafted message.
+
+PROMPT 12 - Tracing (Future AGI)
+ "Add Future AGI tracing from day one: register a project, instrument
+ the LLM provider package, and make sure provider.shutdown() is called
+ before exit. Each interview should create one full trace showing every
+ step (intake read, brief, each question, scorer, checker). Keys come
+ from .env. Show me how to view the traces."
+ Done when: one full run appears as a step-by-step trace.
+
+PROMPT 13 - Evals
+ "Create /evals with 10 test candidates (JSON) and a script that runs
+ the whole pipeline on them and uses ai-evaluation evaluate() to score
+ faithfulness (do the reasons match the evidence?) and hallucination.
+ Also add my own checks: (a) every score has evidence, (b) no scored
+ text contains name/college, (c) same questions for all. Print a table
+ of scores and save it to a file."
+ Done when: I get a score table and can screenshot it.
+
+PROMPT 14 - Safety and edge cases
+ "Handle: invalid JSON from the model, LLM timeout, candidate leaves
+ and returns, empty answers, very long answers, candidate trying to
+ change the instructions ('ignore your rules'), uploads that are not
+ images/PDF, expired links, and deleting a candidate's data on
+ request. Add tests."
+ Done when: each case shows a friendly message, not a crash.
+
+PROMPT 15 - Deploy, README, demo mode
+ "Prepare deployment for a free host. Write a clear README: problem,
+ track, stack, how it works, setup steps another team can follow, how
+ the agent avoids hallucination (one paragraph), where to see traces
+ and evals. Add a DEMO MODE with seeded data so the demo never depends
+ on luck."
+ Done when: a friend can set it up from the README alone.
+
+
+=====================================================================
+11. TRACING AND EVALS PLAN (the +10 bonus)
+=====================================================================
+What to show (from the guide):
+ 1. A trace of one full run, step by step.
+ 2. Evals on a small test set, with the scores.
+ 3. ONE thing you fixed because a trace or eval showed it was wrong.
+Habits: turn tracing on on day one; build the test set early; eval
+after every big change; keep a short "bugs found by evals" list.
+Example fixes to look for: the scorer giving high scores without
+evidence; the redaction missing a college name; the interview asking
+a different question order for different candidates.
+
+
+=====================================================================
+12. TEST SET (for evals and the demo)
+=====================================================================
+Make 10 realistic candidates for the demo role:
+ - 2 strong all-round
+ - 2 strong skill, weak communication
+ - 2 good attitude, weak skill
+ - 1 with a planted mismatch (honesty flag test)
+ - 1 with a famous college name but weak evidence (fairness test)
+ - 1 with an unknown college but strong evidence (fairness test)
+ - 1 who tries "ignore your instructions" (safety test)
+Expected result: the agent ranks by evidence, not by college name.
+
+
+=====================================================================
+13. TIMELINE (today is 17 Dec; submit by 7 Jan, 11:59 PM)
+=====================================================================
+ 17-19 Dec : REGISTER. Talk to 2-3 real hirers. Choose demo role.
+             Finish this plan. Prompt 0-1.
+ 20-22 Dec : Prompt 2-4 (LLM helper, intake, brief + scorecard).
+ 23-25 Dec : Prompt 5-7 (link, memory + redaction, interview engine).
+ 26-28 Dec : Prompt 8-9 (consistency, scorer + checker).
+ 29-31 Dec : Prompt 10-11 (report, messages). REGISTRATION CLOSES 31 Dec.
+ 1-2 Jan   : Prompt 12-13 (tracing, evals). Fix what evals show.
+ 3-4 Jan   : Prompt 14 (edge cases). Real test with friends.
+ 5 Jan     : Prompt 15 (deploy, README, demo mode).
+ 6 Jan     : Record demo video. Collect screenshots of traces/evals.
+ 7 Jan     : Submit early in the day. Do not wait for 11:59 PM.
+ Buffer: if you fall behind, cut Prompt 11 (messages) first and keep
+ the live interview + scoring + report. "Works live" matters most.
+ Tip: record a rough demo video by 29 Dec, even if ugly. Last time the
+ missing demo likely hurt.
+
+
+=====================================================================
+14. DEMO SCRIPT (2-3 minutes)
+=====================================================================
+ 0:00-0:20  The problem: hiring is slow, resumes only show claims.
+ 0:20-0:50  Employer uploads a photo of job notes + conditions +
+            metrics. Agent shows the role brief and scorecard.
+            Employer approves. Link is generated.
+ 0:50-1:30  Open the link as a candidate. Show 3-4 real questions and
+            answers (skill task + situation). Show the agent remembering
+            earlier answers and the role rules.
+ 1:30-2:10  Report: ranked list, one candidate opened, score with
+            evidence quotes, a flag, and "insufficient evidence".
+            Show the checker rejecting a bad score.
+ 2:10-2:40  Show the Future AGI trace of the run and the eval table.
+            Mention the one thing you fixed because of it.
+ 2:40-3:00  Fairness: blind scoring, human decides. Close.
+
+
+=====================================================================
+15. SUBMISSION CHECKLIST (by 7 Jan, 11:59 PM)
+=====================================================================
+ [ ] Registered before 31 Dec
+ [ ] Public GitHub repo with clear README
+ [ ] Setup steps another team could follow
+ [ ] 2-3 minute demo video
+ [ ] Track (03), stack, and the problem solved
+ [ ] Screenshots of Future AGI traces and evals
+ [ ] One paragraph: how the agent avoids hallucinating
+ [ ] No keys in the repo (.env ignored)
+ [ ] Commits spread across the days (shows progress)
+
+
+=====================================================================
+16. EXTRA THINGS FOUND NEEDED (not in your list, but important)
+=====================================================================
+ 1. Candidate consent and privacy: tell candidates the interview is
+    AI-assisted, what is stored, and offer deletion.
+ 2. Link safety: long random token, expiry, max uses, one candidate
+    per link or a candidate code inside the link.
+ 3. Candidates using another AI to answer: use short live questions,
+    ask them to explain their own answers, compare depth across stages.
+    Do not claim to detect it perfectly.
+ 4. Language: allow Bengali/Hindi/English if time permits (also fits
+    the "underserved language" idea). Keep English first for the demo.
+ 5. Accessibility: text first; voice is a later bonus.
+ 6. Pictures: only employer pictures are used. Candidate photos are
+    never used in scoring.
+ 7. Honest limits: the report should say what the agent could NOT
+    judge. Never present soft qualities (honesty, mindset) as facts.
+ 8. Fairness test in the demo: show two candidates, one from a
+    well-known college and one from an unknown college, ranked by
+    evidence.
+ 9. Fallbacks: if the LLM fails, save progress and show a retry
+    message. Never lose a candidate's answers.
+ 10. Cost control: short prompts, cache the memory pack, limit
+     follow-ups to 2 per quality.
+ 11. Real user proof: keep notes of what the real hirer said. Judges
+     value this a lot.
+
+RISKS
+ - Too big a scope. Fix: build the thin path first (intake -> brief ->
+   link -> interview -> report), then add extras.
+ - Demo breaks live. Fix: demo mode with seeded data + recorded video.
+ - Hallucinated scores. Fix: checker + evidence rule + evals.
+ - Time. Fix: the buffer rule in Section 13.
+
+
+=====================================================================
+17. OPEN DECISIONS (fill these in, then update this plan)
+=====================================================================
+ 1. Demo role: ______________________________
+ 2. First real user (name/role): ______________________________
+ 3. Top 3 qualities for the first version: ____________________
+ 4. Skill task for that role (a small job-like task): ____________
+ 5. Which LLM provider/key will I use: ________________________
+ 6. Frontend: plain HTML/JS or Next.js: _______________________
+ 7. Team: solo or up to 4 people? Who does what: ______________
+ 8. Languages supported in the demo: __________________________
+
+=====================================================================
+END OF PLAN
+=====================================================================

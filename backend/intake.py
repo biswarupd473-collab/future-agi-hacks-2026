@@ -1,0 +1,179 @@
+# intake.py
+# Logic for the employer intake: check uploaded files, read text from them (pictures via
+# the vision model), check weights, and list clarifying questions for missing information.
+# It exists so the route stays thin and this logic can be tested without a web server.
+
+import base64
+import io
+import json
+import uuid
+from pathlib import Path
+
+from pydantic import BaseModel
+from pypdf import PdfReader
+
+from backend.llm import LLMError, call_llm_json, load_prompt
+from backend.qualities import QUALITIES
+
+ROOT = Path(__file__).resolve().parent.parent
+UPLOAD_DIR = ROOT / "uploads"  # ignored by git
+
+MAX_FILE_BYTES = 10 * 1024 * 1024
+MAX_FILES = 10
+
+# File type is decided from the first bytes of the file, not from its name,
+# because a name or content-type header can be faked.
+IMAGE_SIGNATURES = {
+    b"\x89PNG\r\n\x1a\n": ("png", "image/png"),
+    b"\xff\xd8\xff": ("jpg", "image/jpeg"),
+    b"GIF87a": ("gif", "image/gif"),
+    b"GIF89a": ("gif", "image/gif"),
+}
+
+
+class IntakeError(Exception):
+    """A problem with the employer's input. The message is safe to show to the user."""
+
+
+class ImageReading(BaseModel):
+    """What the vision model returns for one picture."""
+    text: str
+    requirements: list[str] = []
+
+
+def detect_file_type(filename: str, data: bytes) -> tuple[str, str, str]:
+    """Work out what kind of file this is.
+
+    Input: the original file name and the file bytes.
+    Output: (kind, extension, mime) where kind is "image", "pdf" or "text".
+    Errors: IntakeError if the file is empty, too big, or not an image/PDF/text file.
+    """
+    if not data:
+        raise IntakeError(f"'{filename}' is empty.")
+    if len(data) > MAX_FILE_BYTES:
+        raise IntakeError(f"'{filename}' is too big. The limit is 10 MB per file.")
+    if data.startswith(b"%PDF"):
+        return "pdf", "pdf", "application/pdf"
+    for signature, (ext, mime) in IMAGE_SIGNATURES.items():
+        if data.startswith(signature):
+            return "image", ext, mime
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image", "webp", "image/webp"
+    if filename.lower().endswith(".txt"):
+        try:
+            data.decode("utf-8")
+            return "text", "txt", "text/plain"
+        except UnicodeDecodeError:
+            pass
+    raise IntakeError(
+        f"'{filename}' is not supported. Upload a PNG, JPG, GIF, WEBP picture, a PDF, or a .txt file.")
+
+
+def read_image(data: bytes, mime: str) -> str:
+    """Read the text and requirements from a picture with the vision model.
+
+    Input: image bytes and mime type.
+    Output: the text found, followed by a list of requirements if any.
+    Errors: IntakeError if the model cannot be reached or answers badly.
+    """
+    data_url = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+    messages = [{"role": "user", "content": [
+        {"type": "text", "text": "Read this employer picture."},
+        {"type": "image_url", "image_url": {"url": data_url}},
+    ]}]
+    try:
+        reading = call_llm_json(load_prompt("read_image"), messages, ImageReading)
+    except LLMError as error:
+        raise IntakeError(f"Could not read a picture: {error}")
+    text = reading.text.strip()
+    if reading.requirements:
+        text += "\n\nRequirements seen:\n" + "\n".join(f"- {r}" for r in reading.requirements)
+    return text.strip()
+
+
+def read_pdf(data: bytes) -> str:
+    """Extract text from a PDF. Returns "" for scanned PDFs that have no text layer."""
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        return "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+    except Exception:
+        # pypdf raises many different error types for broken or encrypted files.
+        raise IntakeError("Could not read this PDF. It may be damaged or password protected.")
+
+
+def extract_text(kind: str, mime: str, data: bytes) -> str:
+    """Return the text inside a file of the given kind (see detect_file_type)."""
+    if kind == "image":
+        return read_image(data, mime)
+    if kind == "pdf":
+        return read_pdf(data)
+    return data.decode("utf-8").strip()
+
+
+def save_upload(role_id: int, ext: str, data: bytes) -> str:
+    """Save a file under uploads/<role_id>/ with a random name and return its path.
+
+    The user's file name is never used, so it cannot point outside the uploads folder.
+    """
+    folder = UPLOAD_DIR / str(role_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{uuid.uuid4().hex}.{ext}"
+    path.write_bytes(data)
+    return str(path)
+
+
+def parse_weights(raw: str) -> dict[str, int]:
+    """Parse the weights JSON, e.g. {"skill": 30}, keeping only known qualities.
+
+    Input: JSON text (may be empty).
+    Output: dict of quality key -> whole number from 0 to 100.
+    Errors: IntakeError for bad JSON, unknown quality names, or values outside 0-100.
+    """
+    if not raw.strip():
+        return {}
+    try:
+        weights = json.loads(raw)
+    except ValueError:
+        raise IntakeError("Weights must be valid JSON.")
+    if not isinstance(weights, dict):
+        raise IntakeError("Weights must be an object like {\"skill\": 30}.")
+    for key, value in weights.items():
+        if key not in QUALITIES:
+            raise IntakeError(f"Unknown quality in weights: {key}")
+        # bool is a subclass of int in Python, so exclude it explicitly.
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 100:
+            raise IntakeError(f"Weight for {key} must be a whole number from 0 to 100.")
+    return weights
+
+
+def clarifying_questions(fields: dict, weights: dict, has_files: bool) -> list[str]:
+    """List what is missing, as questions, instead of guessing.
+
+    Input: the typed fields, the parsed weights, and whether any file was uploaded.
+    Output: a list of questions (empty if nothing important is missing).
+    The work description and must-haves may come from uploaded files, so they only
+    count as missing when there are no files either.
+    """
+    questions = []
+
+    def blank(name: str) -> bool:
+        return not fields.get(name, "").strip()
+
+    if not fields.get("title", "").strip():
+        questions.append("What is the job title?")
+    if blank("work_description") and not has_files:
+        questions.append("What will this person do day to day? Type it or upload a picture of your notes.")
+    if blank("must_haves") and not has_files:
+        questions.append("What skills or things must the person have (must-haves)?")
+    if blank("hours"):
+        questions.append("How many hours per week, and which hours?")
+    if blank("location"):
+        questions.append("Is the work on-site, remote or mixed, and where?")
+    if blank("pay_range"):
+        questions.append("What is the pay range?")
+    if blank("success_measures"):
+        questions.append("What does success look like in this role (for example tasks per week or response time)?")
+    for key, label in QUALITIES.items():
+        if key not in weights:
+            questions.append(f"How important is '{label}' from 0 (not at all) to 100 (most important)?")
+    return questions

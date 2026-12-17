@@ -1,0 +1,2 @@
+Your last reply was not valid. Problem: {error}
+Reply again with only the corrected JSON object. No explanation, no markdown fences.

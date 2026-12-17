@@ -1,0 +1,174 @@
+<!-- brief.html
+     Page where the employer generates, reads, edits and APPROVES the role brief and scorecard.
+     It exists because nothing may continue until a human approves; open it as brief.html?role=<id>. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Role brief and scorecard - AI Hiring Agent</title>
+  <style>
+    body { font-family: sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
+    label { display: block; margin-top: 0.8rem; font-weight: bold; }
+    textarea { width: 100%; box-sizing: border-box; padding: 0.4rem; }
+    .hint { font-weight: normal; color: #555; font-size: 0.85rem; }
+    .quality { border: 1px solid #ccc; padding: 0.5rem 1rem 1rem; margin-top: 1rem; }
+    .quality input { width: 5rem; }
+    #status { padding: 0.6rem; margin: 1rem 0; background: #f4f4f4; }
+    #status.approved { background: #d7f5dd; }
+    #status.error { background: #fde0e0; color: #b00020; }
+    button { margin-right: 0.5rem; }
+  </style>
+</head>
+<body>
+  <h1>Role brief and scorecard</h1>
+  <div id="status">Loading...</div>
+  <p>
+    <button id="generate">Generate (or regenerate)</button>
+    <button id="save" hidden>Save my edits</button>
+    <button id="approve" hidden>Approve</button>
+  </p>
+  <p class="hint">Saving or regenerating removes the approval. Check everything, then approve.
+    Items marked "unknowns" are things the agent could not find in your intake.</p>
+  <div id="content" hidden></div>
+
+<script>
+  // Keys must match backend/qualities.py and backend/scorecard.py (PLAN_STATES).
+  const PLAN_STATES = ["BACKGROUND", "SKILL_TASK", "CONSISTENCY", "SITUATIONS", "MULTITASK"];
+  const BRIEF_LISTS = ["responsibilities", "must_haves", "nice_to_haves", "deal_breakers", "unknowns"];
+
+  const roleId = new URLSearchParams(location.search).get("role");
+  const statusBox = document.getElementById("status");
+  const content = document.getElementById("content");
+  const buttons = {
+    generate: document.getElementById("generate"),
+    save: document.getElementById("save"),
+    approve: document.getElementById("approve"),
+  };
+  let plan = null;
+  const fields = { brief: {}, weights: {}, evidence: {}, questions: {} };
+
+  function setStatus(text, kind) {
+    statusBox.textContent = text;
+    statusBox.className = kind || "";
+  }
+
+  // Build a labelled textarea. Values are set with .value (never innerHTML) because they are untrusted text.
+  function addTextarea(parent, label, hint, lines, rows) {
+    const wrap = document.createElement("label");
+    wrap.textContent = label + " ";
+    if (hint) {
+      const small = document.createElement("span");
+      small.className = "hint";
+      small.textContent = hint;
+      wrap.appendChild(small);
+    }
+    const area = document.createElement("textarea");
+    area.rows = rows || 3;
+    area.value = Array.isArray(lines) ? lines.join("\n") : lines;
+    wrap.appendChild(area);
+    parent.appendChild(wrap);
+    return area;
+  }
+
+  const toLines = (area) => area.value.split("\n").map((s) => s.trim()).filter(Boolean);
+
+  function render() {
+    content.replaceChildren();
+    const brief = plan.brief, card = plan.scorecard;
+    content.hidden = false;
+
+    const h2 = document.createElement("h2");
+    h2.textContent = "Role brief: " + plan.title;
+    content.appendChild(h2);
+    fields.brief.summary = addTextarea(content, "Summary", "", brief.summary, 3);
+    for (const key of BRIEF_LISTS) {
+      fields.brief[key] = addTextarea(content, key.replace("_", " "), "(one per line)", brief[key], 3);
+    }
+
+    const h2b = document.createElement("h2");
+    h2b.textContent = "Scorecard";
+    content.appendChild(h2b);
+    for (const [key, q] of Object.entries(card.qualities)) {
+      const box = document.createElement("div");
+      box.className = "quality";
+      const title = document.createElement("strong");
+      title.textContent = q.name;
+      box.appendChild(title);
+      const weightLabel = document.createElement("label");
+      weightLabel.textContent = "Weight (%) ";
+      const weight = document.createElement("input");
+      weight.type = "number"; weight.min = 0; weight.step = "any";
+      weight.value = card.weights[key];
+      weightLabel.appendChild(weight);
+      box.appendChild(weightLabel);
+      fields.weights[key] = weight;
+      fields.evidence[key] = addTextarea(box, "What good evidence looks like", "(one per line)", q.good_evidence, 3);
+      content.appendChild(box);
+    }
+
+    const h2c = document.createElement("h2");
+    h2c.textContent = "Interview questions and tasks (same for every candidate)";
+    content.appendChild(h2c);
+    for (const state of PLAN_STATES) {
+      fields.questions[state] = addTextarea(content, state, "(one per line)", card.question_plan[state], 3);
+    }
+  }
+
+  function refreshControls() {
+    const ready = plan && plan.brief && plan.scorecard;
+    buttons.save.hidden = !ready;
+    buttons.approve.hidden = !ready || plan.approved;
+    if (!ready) {
+      content.hidden = true;
+      setStatus("No brief yet. Press Generate.", "");
+    } else if (plan.approved) {
+      setStatus("APPROVED. You can now create an interview link.", "approved");
+    } else {
+      setStatus("Not approved yet. Read it, edit if needed, then press Approve.", "");
+    }
+  }
+
+  async function call(method, path, body) {
+    const response = await fetch(path, {
+      method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Something went wrong.");
+    return data;
+  }
+
+  async function run(action, busyText) {
+    setStatus(busyText, "");
+    try {
+      plan = await action();
+      if (plan.brief) render();
+      refreshControls();
+    } catch (error) {
+      setStatus(error.message || "Could not reach the server.", "error");
+    }
+  }
+
+  function collectEdits() {
+    const brief = { summary: fields.brief.summary.value.trim() };
+    for (const key of BRIEF_LISTS) brief[key] = toLines(fields.brief[key]);
+    const scorecard = { qualities: {}, weights: {}, question_plan: {} };
+    for (const [key, q] of Object.entries(plan.scorecard.qualities)) {
+      scorecard.qualities[key] = { name: q.name, good_evidence: toLines(fields.evidence[key]) };
+      scorecard.weights[key] = Number(fields.weights[key].value);
+    }
+    for (const state of PLAN_STATES) scorecard.question_plan[state] = toLines(fields.questions[state]);
+    return { brief, scorecard };
+  }
+
+  buttons.generate.onclick = () => run(() => call("POST", `/employer/generate/${roleId}`), "Generating... this can take a few seconds.");
+  buttons.save.onclick = () => run(() => call("PUT", `/employer/brief/${roleId}`, collectEdits()), "Saving...");
+  buttons.approve.onclick = () => run(() => call("POST", `/employer/approve/${roleId}`), "Approving...");
+
+  if (!roleId) {
+    setStatus("Open this page as brief.html?role=<id>.", "error");
+  } else {
+    run(() => call("GET", `/employer/brief/${roleId}`), "Loading...");
+  }
+</script>
+</body>
+</html>

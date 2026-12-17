@@ -1,0 +1,51 @@
+<!-- interview.html
+     Candidate landing page opened from a private interview link: intro, privacy notice, consent.
+     It exists so candidates know it is an AI-assisted interview before anything starts.
+     The Start button is not connected yet (interview engine comes in Prompt 7). -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Interview</title>
+  <style>
+    body { font-family: sans-serif; max-width: 640px; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+    .error { color: #b00020; }
+    button { padding: 0.5rem 1.2rem; }
+  </style>
+</head>
+<body>
+  <h1 id="title">Interview</h1>
+  <div id="message"></div>
+  <div id="consent" hidden>
+    <p>This is an <strong>AI-assisted interview</strong> of about <span id="minutes"></span> minutes.
+       You will answer a few questions and a small job-like task, in writing.</p>
+    <ul>
+      <li>Your answers are saved so the employer can read them and see why each score was given.</li>
+      <li>Your name, age, gender, college name and photo are hidden from the scoring step.</li>
+      <li>The AI only gathers evidence. A human makes the final decision.</li>
+      <li>You can ask for your data to be deleted at any time.</li>
+    </ul>
+    <label><input type="checkbox" id="agree"> I understand and agree to take this interview.</label>
+    <p><button id="start" disabled>Start (coming soon)</button></p>
+  </div>
+
+<script>
+  // The token is the last part of this page's address: /interview/<token>
+  const token = location.pathname.split("/").filter(Boolean).pop();
+  const message = document.getElementById("message");
+
+  fetch(`/interview/${encodeURIComponent(token)}/info`)
+    .then(async (response) => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail);
+      document.getElementById("title").textContent = "Interview for: " + data.title;
+      document.getElementById("minutes").textContent = data.minutes;
+      document.getElementById("consent").hidden = false;
+    })
+    .catch((error) => {
+      message.className = "error";
+      message.textContent = error.message || "Could not load the interview.";
+    });
+</script>
+</body>
+</html>

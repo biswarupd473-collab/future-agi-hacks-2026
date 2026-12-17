@@ -1,0 +1,109 @@
+<!-- intake.html
+     Employer intake form: job details, pictures/PDFs/text files, and quality weights.
+     It exists so the employer can start a role; it calls POST /employer/intake. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Employer intake - AI Hiring Agent</title>
+  <style>
+    body { font-family: sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+    label { display: block; margin-top: 0.8rem; font-weight: bold; }
+    input[type=text], textarea { width: 100%; box-sizing: border-box; padding: 0.4rem; }
+    .weight { display: flex; align-items: center; gap: 0.5rem; }
+    .weight span { flex: 1; font-weight: normal; }
+    .weight input { width: 5rem; }
+    #result { margin-top: 1.5rem; padding: 1rem; background: #f4f4f4; white-space: pre-wrap; }
+    .error { color: #b00020; }
+  </style>
+</head>
+<body>
+  <h1>Employer intake</h1>
+  <p>Upload pictures of your job notes (employer pictures only, never candidate photos).</p>
+
+  <form id="intake-form">
+    <label>Job title <input type="text" name="title"></label>
+    <label>Work description <textarea name="work_description" rows="3"></textarea></label>
+    <label>Hours <input type="text" name="hours"></label>
+    <label>Location / remote <input type="text" name="location"></label>
+    <label>Pay range <input type="text" name="pay_range"></label>
+    <label>Must-haves <textarea name="must_haves" rows="2"></textarea></label>
+    <label>Deal-breakers <textarea name="deal_breakers" rows="2"></textarea></label>
+    <label>Start date <input type="text" name="start_date"></label>
+    <label>What does success look like? <textarea name="success_measures" rows="2"></textarea></label>
+
+    <h3>How important is each quality? (0 to 100)</h3>
+    <div id="weights"></div>
+
+    <label>Pictures, PDFs or .txt files
+      <input type="file" name="files" multiple accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,.txt">
+    </label>
+    <p><button type="submit">Send</button></p>
+  </form>
+
+  <div id="result" hidden></div>
+
+<script>
+  // The 7 qualities. Keys must match backend/qualities.py.
+  const QUALITIES = {
+    clear_need: "Clear need", skill: "Skill you can believe in",
+    experience: "Enough education/experience", honesty: "Honesty",
+    mindset: "Mentality and attitude", multitasking: "Handles many problems",
+    calm: "Calm under hard work"
+  };
+
+  const weightsBox = document.getElementById("weights");
+  for (const [key, label] of Object.entries(QUALITIES)) {
+    const row = document.createElement("div");
+    row.className = "weight";
+    row.innerHTML = `<span></span><input type="number" min="0" max="100" data-key="${key}">`;
+    row.querySelector("span").textContent = label;
+    weightsBox.appendChild(row);
+  }
+
+  const form = document.getElementById("intake-form");
+  const result = document.getElementById("result");
+
+  // Show text safely (textContent, never innerHTML, because extracted text is untrusted).
+  function show(text, isError) {
+    result.hidden = false;
+    result.className = isError ? "error" : "";
+    result.textContent = text;
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    // Only send weights the employer filled in; the server asks about the rest.
+    const weights = {};
+    document.querySelectorAll("#weights input").forEach((input) => {
+      if (input.value !== "") weights[input.dataset.key] = Number(input.value);
+    });
+    data.append("weights", JSON.stringify(weights));
+
+    show("Sending... reading pictures can take a few seconds.", false);
+    try {
+      const response = await fetch("/employer/intake", { method: "POST", body: data });
+      const body = await response.json();
+      if (!response.ok) {
+        show(body.detail || "Something went wrong.", true);
+      } else if (body.status === "needs_info") {
+        show("Please answer these first, then press Send again:\n- " + body.questions.join("\n- "), true);
+      } else {
+        const parts = body.files.map((f, i) => `File ${i + 1} (${f.type}):\n${f.extracted_text || "(no text found)"}`);
+        show(`Saved as role ${body.role_id}.\n\n` + parts.join("\n\n"), false);
+        // Next step: generate and approve the brief.
+        const link = document.createElement("p");
+        const a = document.createElement("a");
+        a.href = `/app/brief.html?role=${body.role_id}`;
+        a.textContent = "Next: create and approve the role brief";
+        link.appendChild(a);
+        result.appendChild(link);
+      }
+    } catch (error) {
+      show("Could not reach the server. Is it running?", true);
+    }
+  });
+</script>
+</body>
+</html>

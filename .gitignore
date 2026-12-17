@@ -1,0 +1,13 @@
+# Secrets: never commit these
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Local database and uploads
+*.db
+*.sqlite3
+uploads/
