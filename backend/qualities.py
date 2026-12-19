@@ -12,3 +12,16 @@ QUALITIES = {
     "multitasking": "Handles many problems (multi-part task, prioritising)",
     "calm": "Calm under hard work, but human (steady thinking, honest limits)",
 }
+
+# "Clear need" is satisfied by the employer approving the brief, so a candidate cannot show it.
+# Candidate scoring uses the other six qualities, and their weights are re-scaled to sum to 100.
+CANDIDATE_QUALITIES = [key for key in QUALITIES if key != "clear_need"]
+
+# Which qualities each interview stage collects evidence for (MASTER_PLAN.txt section 4.3).
+STATE_QUALITIES = {
+    "BACKGROUND": ["experience", "skill"],
+    "SKILL_TASK": ["skill", "calm"],
+    "CONSISTENCY": ["honesty", "experience"],
+    "SITUATIONS": ["mindset", "calm"],
+    "MULTITASK": ["multitasking", "calm"],
+}

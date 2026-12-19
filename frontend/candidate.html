@@ -1,0 +1,161 @@
+<!-- candidate.html
+     Employer view of one candidate: every quality with its score, reason, evidence quotes with turn
+     numbers, the checker result, flags ("please ask about this"), the transcript, and decision buttons
+     and message drafting. Open as candidate.html?role=<id>&candidate=<id>.
+     It exists so a recruiter can see WHY each call was made. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Candidate - AI Hiring Agent</title>
+  <style>
+    body { font-family: sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    .card { border: 1px solid #ccc; padding: 0.6rem 1rem; margin: 0.8rem 0; border-radius: 6px; }
+    .insufficient { background: #fafafa; color: #555; }
+    .quote { border-left: 3px solid #99a; padding-left: 0.6rem; margin: 0.3rem 0; }
+    .flag { background: #fff6e0; padding: 0.4rem 0.8rem; margin: 0.4rem 0; }
+    .hint, .note { color: #555; font-size: 0.85rem; }
+    .msg { white-space: pre-wrap; background: #f4f4f4; padding: 0.6rem; }
+    #status.error { color: #b00020; }
+    .agent { color: #335; } .candidate { color: #000; margin-left: 1.5rem; }
+    textarea { width: 100%; box-sizing: border-box; }
+    button { margin-right: 0.3rem; }
+  </style>
+</head>
+<body>
+  <p><a id="back" href="#">&larr; Back to the list</a></p>
+  <h1 id="title">Candidate</h1>
+  <p id="status" class="note">Loading...</p>
+  <div id="content" hidden>
+    <p id="summary"></p>
+    <p>
+      <button data-d="shortlist">Shortlist</button><button data-d="ask_more">Ask more</button><button data-d="reject">Reject</button>
+      <button id="rescore">Score again</button> <button id="remove">Delete candidate data</button>
+      <span id="decision" class="note"></span>
+    </p>
+    <h2>What the agent could and could not judge</h2>
+    <div id="qualities"></div>
+    <h2>Please ask about this</h2>
+    <div id="flags"></div>
+    <h2>Message to the candidate (you approve before anything is shared)</h2>
+    <p>
+      <select id="kind">
+        <option value="thank_you">Thank you</option><option value="shortlist">Shortlist</option>
+        <option value="not_selected">Not selected</option><option value="schedule">Schedule an interview</option>
+      </select>
+      <input type="text" id="details" size="40" placeholder="For scheduling: your available times">
+      <button id="draft">Draft</button>
+    </p>
+    <div id="message-box" hidden>
+      <textarea id="message-text" rows="8"></textarea>
+      <p><button id="save-msg">Save edits</button> <button id="approve-msg">Approve</button>
+         <button id="copy-msg" disabled>Copy</button> <span id="msg-status" class="note"></span></p>
+    </div>
+    <h2>Original details (shown only after scoring)</h2>
+    <div id="original" class="card"></div>
+    <h2>Transcript</h2>
+    <div id="transcript"></div>
+  </div>
+<script src="/app/common.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const roleId = params.get("role"), candidateId = params.get("candidate");
+  const statusBox = document.getElementById("status");
+  let messageId = null;
+  document.getElementById("back").href = `/app/dashboard.html?role=${roleId}`;
+
+  function fail(error) { statusBox.className = "error"; statusBox.textContent = error.message; }
+  function json(method, body) {
+    return { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined };
+  }
+
+  function render(d) {
+    document.getElementById("title").textContent = d.label;
+    document.getElementById("summary").textContent = d.final === null
+      ? "INSUFFICIENT EVIDENCE for a final score. Status: " + d.status
+      : `Score ${d.final_percent}/100 over the qualities with evidence. Coverage ${Math.round(d.coverage * 100)}%, confidence ${d.confidence}. Status: ${d.status}.`;
+    document.getElementById("decision").textContent = d.decision ? `Your decision: ${d.decision.decision} (by ${d.decision.by_human})` : "No decision yet.";
+
+    const box = document.getElementById("qualities"); box.replaceChildren();
+    d.qualities.forEach((q) => {
+      const card = h("div", null, "card" + (q.insufficient ? " insufficient" : ""));
+      card.appendChild(h("strong", q.name + (q.weight ? ` (weight ${q.weight}%)` : "")));
+      card.appendChild(h("div", q.insufficient ? "INSUFFICIENT EVIDENCE" : `Score ${q.score}/5, confidence ${q.confidence}`));
+      card.appendChild(h("div", q.reason));
+      q.evidence.forEach((e) => card.appendChild(h("div", `"${e.quote}"  (turn ${e.turn_no}, ${e.strength})`, "quote")));
+      if (q.checker_status !== "n/a") card.appendChild(h("div", `Checker: ${q.checker_status}. ${q.checker_note || ""}`, "hint"));
+      box.appendChild(card);
+    });
+
+    const flags = document.getElementById("flags"); flags.replaceChildren();
+    if (!d.flags.length) flags.appendChild(h("div", "No flags.", "note"));
+    d.flags.forEach((f) => {
+      const div = h("div", null, "flag");
+      div.appendChild(h("div", f.type.replace("_", " ") + ": " + (f.note || "")));
+      if (f.quote_a) div.appendChild(h("div", `A (${f.source_a}): "${f.quote_a}"`, "quote"));
+      if (f.quote_b) div.appendChild(h("div", `B (${f.source_b}): "${f.quote_b}"`, "quote"));
+      if (f.quote) div.appendChild(h("div", `Turn ${f.turn_no}: "${f.quote}"`, "quote"));
+      flags.appendChild(div);
+    });
+    const o = d.original;
+    const original = document.getElementById("original"); original.replaceChildren();
+    original.appendChild(h("div", "Name: " + (o.name || "(not given)")));
+    original.appendChild(h("div", "Contact: " + (o.contact || "(not given)")));
+    original.appendChild(h("div", "Background text: " + (o.resume || "(none)")));
+    const transcript = document.getElementById("transcript"); transcript.replaceChildren();
+    d.transcript.forEach((t) => transcript.appendChild(h("p", `[turn ${t.turn_no}] ${t.speaker}: ${t.text}`, t.speaker)));
+    document.getElementById("content").hidden = false;
+    statusBox.textContent = "";
+  }
+
+  async function load() {
+    try { render(await employerJson(`/report/${roleId}/${candidateId}`)); } catch (e) { fail(e); }
+  }
+
+  document.querySelectorAll("button[data-d]").forEach((b) => b.onclick = async () => {
+    const who = localStorage.getItem("decider") || prompt("Your name (saved with the decision):") || "employer";
+    localStorage.setItem("decider", who);
+    try { await employerJson(`/decision/${candidateId}`, json("POST", { decision: b.dataset.d, by_human: who })); load(); } catch (e) { fail(e); }
+  });
+  document.getElementById("rescore").onclick = async () => {
+    try { await employerJson(`/report/${roleId}/${candidateId}/rescore`, json("POST")); statusBox.textContent = "Scoring again. Reload in a minute."; } catch (e) { fail(e); }
+  };
+  document.getElementById("remove").onclick = async () => {
+    if (!confirm("Delete this candidate and all their data? This cannot be undone.")) return;
+    try { await employerJson(`/report/${roleId}/${candidateId}/delete`, json("POST")); location.href = `/app/dashboard.html?role=${roleId}`; } catch (e) { fail(e); }
+  };
+
+  // Messages: draft, edit, approve, then copy. Nothing is sent by the app.
+  const msgStatus = document.getElementById("msg-status");
+  function showMessage(m) {
+    messageId = m.id;
+    document.getElementById("message-box").hidden = false;
+    document.getElementById("message-text").value = m.body;
+    document.getElementById("copy-msg").disabled = m.status !== "approved";
+    msgStatus.textContent = m.status === "approved" ? "Approved. You can copy it." : "Draft: edit, then approve.";
+  }
+  document.getElementById("draft").onclick = async () => {
+    msgStatus.textContent = "Drafting...";
+    try {
+      showMessage(await employerJson(`/message/${candidateId}/draft`, json("POST",
+        { kind: document.getElementById("kind").value, details: document.getElementById("details").value })));
+    } catch (e) { msgStatus.textContent = e.message; }
+  };
+  document.getElementById("save-msg").onclick = async () => {
+    try { showMessage(await employerJson(`/message/item/${messageId}`, json("PUT", { body: document.getElementById("message-text").value }))); } catch (e) { msgStatus.textContent = e.message; }
+  };
+  document.getElementById("approve-msg").onclick = async () => {
+    try {
+      await employerJson(`/message/item/${messageId}`, json("PUT", { body: document.getElementById("message-text").value }));
+      showMessage(await employerJson(`/message/item/${messageId}/approve`, json("POST")));
+    } catch (e) { msgStatus.textContent = e.message; }
+  };
+  document.getElementById("copy-msg").onclick = async () => {
+    await navigator.clipboard.writeText(document.getElementById("message-text").value);
+    msgStatus.textContent = "Copied.";
+  };
+
+  if (!roleId || !candidateId) fail(new Error("Open as candidate.html?role=<id>&candidate=<id>.")); else load();
+</script>
+</body>
+</html>

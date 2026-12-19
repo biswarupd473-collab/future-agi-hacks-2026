@@ -5,16 +5,21 @@
 import sqlite3
 from pathlib import Path
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from pydantic import BaseModel
 
-from backend.deps import get_db
+from backend import interview
+from backend.deps import get_db, open_db
 from backend.links import LinkError, check_link
-from db.database import get_row
+from db.database import delete_row, get_row
 
 router = APIRouter(prefix="/interview", tags=["interview"])
 
 PAGE = Path(__file__).resolve().parent.parent / "frontend" / "interview.html"
+
+# Candidate-facing errors: 400 bad input, 403 bad session, 409 finished, 503 retry (the answer is saved).
+INTERVIEW_STATUS = {"consent": 400, "bad_input": 400, "bad_session": 403, "finished": 409, "retry_needed": 503}
 
 # Invalid links are 404; expired or used-up links are 410 (Gone); a closed interview is 403.
 STATUS_BY_KIND = {"invalid": 404, "expired": 410, "used_up": 410, "not_approved": 403}
@@ -54,3 +59,115 @@ def interview_info(token: str, conn: sqlite3.Connection = Depends(get_db)):
         return JSONResponse({"detail": str(error)}, status_code=STATUS_BY_KIND[error.kind])
     role = get_row(conn, "roles", link["role_id"])
     return {"title": role["title"], "minutes": 30}
+
+
+# ---- Taking the interview (Prompt 7) ----
+
+class ConsentBody(BaseModel):
+    """What the candidate sends to start: consent, optional name/contact, optional pasted background."""
+    agree: bool
+    display_name: str = ""
+    contact: str = ""
+    resume_text: str = ""
+
+
+class AnswerBody(BaseModel):
+    """One answer, or retry=True to re-process an answer that is saved but not processed yet."""
+    session_key: str
+    answer: str = ""
+    retry: bool = False
+
+
+class SessionBody(BaseModel):
+    """Just the session key, for resuming or deleting."""
+    session_key: str
+
+
+def _link_or_error(conn: sqlite3.Connection, token: str, must_be_open: bool):
+    """Return the link row, or a JSONResponse error. Resuming only needs the link to exist."""
+    try:
+        if must_be_open:
+            return check_link(conn, token)
+        link = get_row(conn, "links", token)
+        if link is None:
+            raise LinkError("invalid", "This interview link is not valid. Please check it with the employer.")
+        return link
+    except LinkError as error:
+        return JSONResponse({"detail": str(error)}, status_code=STATUS_BY_KIND[error.kind])
+
+
+def _interview_error(error: interview.InterviewError) -> JSONResponse:
+    body = {"detail": str(error)}
+    if error.kind == "retry_needed":
+        body["retry"] = True
+    return JSONResponse(body, status_code=INTERVIEW_STATUS[error.kind])
+
+
+def _score_in_background(candidate_id: int) -> None:
+    """Run consistency checks, scoring and the checker after the interview ends (own DB connection)."""
+    from backend.pipeline import run_for_candidate
+    conn = open_db()
+    try:
+        run_for_candidate(conn, candidate_id)
+    finally:
+        conn.close()
+
+
+@router.post("/{token}/consent")
+def give_consent(token: str, body: ConsentBody, conn: sqlite3.Connection = Depends(get_db)):
+    """Candidate agrees and starts. Output: {session_key, ...first view}. Keep the session key to resume."""
+    link = _link_or_error(conn, token, must_be_open=True)
+    if isinstance(link, JSONResponse):
+        return link
+    try:
+        session_key, first = interview.start_interview(
+            conn, link, body.agree, body.display_name, body.contact, body.resume_text)
+    except LinkError as error:
+        return JSONResponse({"detail": str(error)}, status_code=STATUS_BY_KIND[error.kind])
+    except interview.InterviewError as error:
+        return _interview_error(error)
+    return {"session_key": session_key, **first}
+
+
+@router.post("/{token}/answer")
+def send_answer(token: str, body: AnswerBody, background: BackgroundTasks,
+                conn: sqlite3.Connection = Depends(get_db)):
+    """Send one answer. Output: the next question, or done=True (scoring then runs in the background)."""
+    link = _link_or_error(conn, token, must_be_open=False)
+    if isinstance(link, JSONResponse):
+        return link
+    try:
+        candidate = interview.find_candidate(conn, link, body.session_key)
+        result = interview.handle_answer(conn, candidate["id"], body.answer, body.retry)
+    except interview.InterviewError as error:
+        return _interview_error(error)
+    if result["done"]:
+        background.add_task(_score_in_background, candidate["id"])
+    return result
+
+
+@router.post("/{token}/resume")
+def resume_interview(token: str, body: SessionBody, conn: sqlite3.Connection = Depends(get_db)):
+    """Come back to an interview: returns the transcript and the current question."""
+    link = _link_or_error(conn, token, must_be_open=False)
+    if isinstance(link, JSONResponse):
+        return link
+    try:
+        candidate = interview.find_candidate(conn, link, body.session_key)
+    except interview.InterviewError as error:
+        return _interview_error(error)
+    return interview.view(conn, candidate["id"])
+
+
+@router.post("/{token}/delete")
+def delete_my_data(token: str, body: SessionBody, conn: sqlite3.Connection = Depends(get_db)):
+    """The candidate deletes everything stored about them (answers, evidence, scores, flags)."""
+    link = _link_or_error(conn, token, must_be_open=False)
+    if isinstance(link, JSONResponse):
+        return link
+    try:
+        candidate = interview.find_candidate(conn, link, body.session_key)
+    except interview.InterviewError as error:
+        return _interview_error(error)
+    delete_row(conn, "candidates", candidate["id"])
+    return {"deleted": True}

@@ -43,6 +43,7 @@
 
   <div id="result" hidden></div>
 
+<script src="/app/common.js"></script>
 <script>
   // The 7 qualities. Keys must match backend/qualities.py.
   const QUALITIES = {
@@ -83,7 +84,7 @@
 
     show("Sending... reading pictures can take a few seconds.", false);
     try {
-      const response = await fetch("/employer/intake", { method: "POST", body: data });
+      const response = await employerFetch("/employer/intake", { method: "POST", body: data });
       const body = await response.json();
       if (!response.ok) {
         show(body.detail || "Something went wrong.", true);

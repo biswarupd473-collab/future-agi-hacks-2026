@@ -1,14 +1,28 @@
 <!-- index.html
-     Placeholder home page for the AI Hiring Agent front end.
-     It exists so the frontend folder has a starting page; real pages come in later prompts. -->
+     Home page of the AI Hiring Agent: where an employer starts, and a reminder of how it works.
+     It exists so there is one obvious place to begin; candidates never come here (they use their link). -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <title>AI Hiring Agent</title>
+  <style>
+    body { font-family: sans-serif; max-width: 720px; margin: 3rem auto; padding: 0 1rem; line-height: 1.6; }
+    .note { color: #555; font-size: 0.9rem; }
+  </style>
 </head>
 <body>
   <h1>AI Hiring Agent</h1>
-  <p>Setup complete. Employer and interview pages will be added here.</p>
+  <p>An employer describes the job. The agent writes a role brief and scorecard, interviews candidates
+     through one private link, collects evidence for each quality, and explains every score.
+     <strong>A person always makes the final decision.</strong></p>
+  <ol>
+    <li><a href="/app/intake.html">Describe the job</a> (details, pictures, what success looks like)</li>
+    <li>Review, edit and approve the brief and scorecard, then create the interview link</li>
+    <li>Share the link with candidates</li>
+    <li>Open the candidate dashboard, read the evidence, and decide</li>
+  </ol>
+  <p class="note">Already have a role? Open <code>/app/brief.html?role=1</code> or <code>/app/dashboard.html?role=1</code>
+     (replace 1 with your role number).</p>
 </body>
 </html>

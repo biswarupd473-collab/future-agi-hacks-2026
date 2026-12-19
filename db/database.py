@@ -53,7 +53,12 @@ CREATE TABLE IF NOT EXISTS candidates (
     redacted_text TEXT,
     original_text TEXT,
     consent       INTEGER NOT NULL DEFAULT 0,
-    status        TEXT NOT NULL DEFAULT 'new'
+    status        TEXT NOT NULL DEFAULT 'new',
+    session_hash  TEXT,
+    progress_json TEXT,
+    started_at    TEXT,
+    display_name  TEXT,
+    contact       TEXT
 );
 
 CREATE TABLE IF NOT EXISTS interview_turns (
@@ -82,7 +87,9 @@ CREATE TABLE IF NOT EXISTS scores (
     score          REAL CHECK (score IS NULL OR (score >= 0 AND score <= 5)),
     confidence     TEXT CHECK (confidence IN ('high', 'medium', 'low')),
     reason         TEXT,
-    checker_status TEXT
+    checker_status TEXT,
+    evidence_ids   TEXT,
+    checker_note   TEXT
 );
 
 CREATE TABLE IF NOT EXISTS flags (
@@ -99,7 +106,35 @@ CREATE TABLE IF NOT EXISTS decisions (
     by_human     TEXT NOT NULL,
     time         TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Drafted messages to candidates. Nothing is shared until a human approves (status = approved).
+CREATE TABLE IF NOT EXISTS messages (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_id INTEGER NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL CHECK (kind IN ('thank_you', 'shortlist', 'not_selected', 'schedule')),
+    body         TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved')),
+    created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
+
+
+# Columns added after the first version. Old database files get them through _migrate().
+MIGRATIONS = [
+    ("candidates", "session_hash", "TEXT"), ("candidates", "progress_json", "TEXT"),
+    ("candidates", "started_at", "TEXT"), ("candidates", "display_name", "TEXT"),
+    ("candidates", "contact", "TEXT"), ("scores", "evidence_ids", "TEXT"),
+    ("scores", "checker_note", "TEXT"),
+]
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add columns that an older database file does not have yet (CREATE TABLE IF NOT EXISTS skips them)."""
+    for table, column, kind in MIGRATIONS:
+        existing = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    conn.commit()
 
 
 def get_connection(db_path=DEFAULT_DB_PATH) -> sqlite3.Connection:
@@ -115,6 +150,7 @@ def get_connection(db_path=DEFAULT_DB_PATH) -> sqlite3.Connection:
     # SQLite ignores foreign keys unless this is switched on per connection.
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
 
 
@@ -181,6 +217,19 @@ def update_row(conn: sqlite3.Connection, table: str, row_id, values: dict) -> bo
     assignments = ", ".join(f"{c} = ?" for c in values)
     cursor = conn.execute(
         f"UPDATE {table} SET {assignments} WHERE {key} = ?", [*values.values(), row_id])
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+def delete_row(conn: sqlite3.Connection, table: str, row_id) -> bool:
+    """Delete one row by primary key (id, or token for links). Child rows go too (ON DELETE CASCADE).
+
+    Output: True if a row was deleted, False if none had that key.
+    """
+    key = "token" if table == "links" else "id"
+    if key not in _columns(conn, table):
+        raise ValueError(f"Table {table} has no {key} column")
+    cursor = conn.execute(f"DELETE FROM {table} WHERE {key} = ?", (row_id,))
     conn.commit()
     return cursor.rowcount > 0
 

@@ -26,11 +26,18 @@
     <button id="generate">Generate (or regenerate)</button>
     <button id="save" hidden>Save my edits</button>
     <button id="approve" hidden>Approve</button>
+    <button id="make-link" hidden>Create interview link</button>
   </p>
+  <div id="link-box" hidden>
+    <p>Share this private link with candidates (it expires in 72 hours and allows 50 uses):</p>
+    <p><input type="text" id="link-url" size="70" readonly> <button id="copy-link">Copy</button></p>
+    <p><a id="dashboard-link" href="#">Open the candidate dashboard</a></p>
+  </div>
   <p class="hint">Saving or regenerating removes the approval. Check everything, then approve.
     Items marked "unknowns" are things the agent could not find in your intake.</p>
   <div id="content" hidden></div>
 
+<script src="/app/common.js"></script>
 <script>
   // Keys must match backend/qualities.py and backend/scorecard.py (PLAN_STATES).
   const PLAN_STATES = ["BACKGROUND", "SKILL_TASK", "CONSISTENCY", "SITUATIONS", "MULTITASK"];
@@ -43,6 +50,7 @@
     generate: document.getElementById("generate"),
     save: document.getElementById("save"),
     approve: document.getElementById("approve"),
+    makeLink: document.getElementById("make-link"),
   };
   let plan = null;
   const fields = { brief: {}, weights: {}, evidence: {}, questions: {} };
@@ -118,6 +126,7 @@
     const ready = plan && plan.brief && plan.scorecard;
     buttons.save.hidden = !ready;
     buttons.approve.hidden = !ready || plan.approved;
+    buttons.makeLink.hidden = !ready || !plan.approved;
     if (!ready) {
       content.hidden = true;
       setStatus("No brief yet. Press Generate.", "");
@@ -129,7 +138,7 @@
   }
 
   async function call(method, path, body) {
-    const response = await fetch(path, {
+    const response = await employerFetch(path, {
       method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined,
     });
     const data = await response.json();
@@ -163,6 +172,16 @@
   buttons.generate.onclick = () => run(() => call("POST", `/employer/generate/${roleId}`), "Generating... this can take a few seconds.");
   buttons.save.onclick = () => run(() => call("PUT", `/employer/brief/${roleId}`, collectEdits()), "Saving...");
   buttons.approve.onclick = () => run(() => call("POST", `/employer/approve/${roleId}`), "Approving...");
+
+  buttons.makeLink.onclick = async () => {
+    try {
+      const link = await call("POST", `/employer/link/${roleId}`);
+      document.getElementById("link-url").value = link.url;
+      document.getElementById("dashboard-link").href = `/app/dashboard.html?role=${roleId}`;
+      document.getElementById("link-box").hidden = false;
+    } catch (error) { setStatus(error.message, "error"); }
+  };
+  document.getElementById("copy-link").onclick = () => navigator.clipboard.writeText(document.getElementById("link-url").value);
 
   if (!roleId) {
     setStatus("Open this page as brief.html?role=<id>.", "error");

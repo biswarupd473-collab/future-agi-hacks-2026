@@ -1,21 +1,30 @@
 <!-- interview.html
-     Candidate landing page opened from a private interview link: intro, privacy notice, consent.
-     It exists so candidates know it is an AI-assisted interview before anything starts.
-     The Start button is not connected yet (interview engine comes in Prompt 7). -->
+     Candidate page opened from a private interview link: intro, privacy notice, consent, then the
+     interview chat. It exists so a candidate can take the whole interview in the browser, pause,
+     come back, and delete their data. The session key is kept in this browser (localStorage). -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Interview</title>
   <style>
-    body { font-family: sans-serif; max-width: 640px; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+    body { font-family: sans-serif; max-width: 680px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
     .error { color: #b00020; }
+    .note { color: #555; font-size: 0.9rem; }
     button { padding: 0.5rem 1.2rem; }
+    textarea, input[type=text] { width: 100%; box-sizing: border-box; padding: 0.4rem; margin-top: 0.3rem; }
+    #chat { margin: 1rem 0; }
+    .msg { padding: 0.6rem 0.8rem; margin: 0.4rem 0; border-radius: 6px; white-space: pre-wrap; }
+    .agent { background: #eef2ff; }
+    .candidate { background: #f4f4f4; margin-left: 2rem; }
+    #timer { float: right; color: #555; }
   </style>
 </head>
 <body>
   <h1 id="title">Interview</h1>
   <div id="message"></div>
+
   <div id="consent" hidden>
     <p>This is an <strong>AI-assisted interview</strong> of about <span id="minutes"></span> minutes.
        You will answer a few questions and a small job-like task, in writing.</p>
@@ -23,29 +32,125 @@
       <li>Your answers are saved so the employer can read them and see why each score was given.</li>
       <li>Your name, age, gender, college name and photo are hidden from the scoring step.</li>
       <li>The AI only gathers evidence. A human makes the final decision.</li>
-      <li>You can ask for your data to be deleted at any time.</li>
+      <li>You can pause and come back with this same link on this browser, and you can delete your data at any time.</li>
     </ul>
-    <label><input type="checkbox" id="agree"> I understand and agree to take this interview.</label>
-    <p><button id="start" disabled>Start (coming soon)</button></p>
+    <label>Your name (optional, only the employer sees it) <input type="text" id="display_name" maxlength="200"></label>
+    <label>Email or phone (optional, so the employer can reply) <input type="text" id="contact" maxlength="200"></label>
+    <label>Paste your background or resume (optional) <textarea id="resume" rows="5" maxlength="8000"></textarea></label>
+    <p><label><input type="checkbox" id="agree"> I understand and agree to take this interview.</label></p>
+    <p><button id="start" disabled>Start</button></p>
+  </div>
+
+  <div id="interview" hidden>
+    <span id="timer"></span>
+    <div id="chat"></div>
+    <div id="answer-box">
+      <textarea id="answer" rows="5" maxlength="4000" placeholder="Type your answer here"></textarea>
+      <p><button id="send">Send</button> <button id="retry" hidden>Retry</button>
+         <span class="note">Up to 4000 characters.</span></p>
+    </div>
+    <p><button id="delete" class="note">Delete my data</button></p>
   </div>
 
 <script>
   // The token is the last part of this page's address: /interview/<token>
   const token = location.pathname.split("/").filter(Boolean).pop();
-  const message = document.getElementById("message");
+  const storeKey = "session:" + token;
+  const el = (id) => document.getElementById(id);
+  let sessionKey = localStorage.getItem(storeKey);
 
-  fetch(`/interview/${encodeURIComponent(token)}/info`)
-    .then(async (response) => {
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail);
-      document.getElementById("title").textContent = "Interview for: " + data.title;
-      document.getElementById("minutes").textContent = data.minutes;
-      document.getElementById("consent").hidden = false;
-    })
-    .catch((error) => {
-      message.className = "error";
-      message.textContent = error.message || "Could not load the interview.";
-    });
+  function say(text, isError) {
+    el("message").className = isError ? "error" : "note";
+    el("message").textContent = text || "";
+  }
+
+  // Text is shown with textContent only, never innerHTML.
+  function addBubble(speaker, text) {
+    const div = document.createElement("div");
+    div.className = "msg " + speaker;
+    div.textContent = text;
+    el("chat").appendChild(div);
+  }
+
+  function render(view) {
+    el("chat").replaceChildren();
+    view.transcript.forEach((t) => addBubble(t.speaker, t.text));
+    el("answer-box").hidden = view.done;
+    el("timer").textContent = view.done ? "" : view.minutes_left + " min left";
+    say(view.message, false);
+    el("retry").hidden = true;
+    el("answer").value = "";
+    window.scrollTo(0, document.body.scrollHeight);
+  }
+
+  async function post(path, body) {
+    const response = await fetch(`/interview/${encodeURIComponent(token)}/${path}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await response.json();
+    return { ok: response.ok, status: response.status, data };
+  }
+
+  function showInterview(view) {
+    el("consent").hidden = true;
+    el("interview").hidden = false;
+    render(view);
+  }
+
+  async function init() {
+    if (sessionKey) {
+      const r = await post("resume", { session_key: sessionKey });
+      if (r.ok) { el("title").textContent = "Your interview"; return showInterview(r.data); }
+      localStorage.removeItem(storeKey);   // the saved session is gone (for example deleted)
+      sessionKey = null;
+    }
+    const response = await fetch(`/interview/${encodeURIComponent(token)}/info`);
+    const data = await response.json();
+    if (!response.ok) { say(data.detail || "Could not load the interview.", true); return; }
+    el("title").textContent = "Interview for: " + data.title;
+    el("minutes").textContent = data.minutes;
+    el("consent").hidden = false;
+  }
+
+  el("agree").addEventListener("change", () => { el("start").disabled = !el("agree").checked; });
+
+  el("start").addEventListener("click", async () => {
+    el("start").disabled = true;
+    const r = await post("consent", { agree: el("agree").checked, display_name: el("display_name").value,
+      contact: el("contact").value, resume_text: el("resume").value });
+    if (!r.ok) { say(r.data.detail || "Could not start.", true); el("start").disabled = false; return; }
+    sessionKey = r.data.session_key;
+    localStorage.setItem(storeKey, sessionKey);
+    showInterview(r.data);
+  });
+
+  async function submit(retry) {
+    const text = el("answer").value;
+    el("send").disabled = true;
+    say("Thinking...", false);
+    try {
+      const r = await post("answer", { session_key: sessionKey, answer: retry ? "" : text, retry });
+      if (r.ok) { el("send").disabled = false; return render(r.data); }
+      say(r.data.detail || "Something went wrong.", true);
+      el("retry").hidden = !r.data.retry;           // the answer is saved; offer retry
+      if (r.data.retry) addBubble("candidate", text || "(saved answer)");
+    } catch (error) {
+      say("Could not reach the server. Your last answer may be saved; press Retry.", true);
+      el("retry").hidden = false;
+    }
+    el("send").disabled = false;
+  }
+
+  el("send").addEventListener("click", () => submit(false));
+  el("retry").addEventListener("click", () => submit(true));
+
+  el("delete").addEventListener("click", async () => {
+    if (!confirm("Delete all your answers and data? This cannot be undone.")) return;
+    const r = await post("delete", { session_key: sessionKey });
+    if (r.ok) { localStorage.removeItem(storeKey); el("interview").hidden = true; say("Your data was deleted.", false); }
+    else say(r.data.detail || "Could not delete.", true);
+  });
+
+  init();
 </script>
 </body>
 </html>

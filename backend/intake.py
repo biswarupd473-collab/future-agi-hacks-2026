@@ -14,6 +14,7 @@ from pypdf import PdfReader
 
 from backend.llm import LLMError, call_llm_json, load_prompt
 from backend.qualities import QUALITIES
+from backend.tracing import traced_step
 
 ROOT = Path(__file__).resolve().parent.parent
 UPLOAD_DIR = ROOT / "uploads"  # ignored by git
@@ -82,7 +83,8 @@ def read_image(data: bytes, mime: str) -> str:
         {"type": "image_url", "image_url": {"url": data_url}},
     ]}]
     try:
-        reading = call_llm_json(load_prompt("read_image"), messages, ImageReading)
+        with traced_step("read_picture"):
+            reading = call_llm_json(load_prompt("read_image"), messages, ImageReading, timeout=90)
     except LLMError as error:
         raise IntakeError(f"Could not read a picture: {error}")
     text = reading.text.strip()

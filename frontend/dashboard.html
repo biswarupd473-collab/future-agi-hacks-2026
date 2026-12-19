@@ -1,0 +1,86 @@
+<!-- dashboard.html
+     Employer dashboard: ranked list of interviewed candidates with final score, coverage, confidence,
+     top flags and the human decision buttons. Open as dashboard.html?role=<id>.
+     It exists so the recruiter can see who scored how, and why, and decide. Names are hidden here. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Dashboard - AI Hiring Agent</title>
+  <style>
+    body { font-family: sans-serif; max-width: 980px; margin: 2rem auto; padding: 0 1rem; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border-bottom: 1px solid #ddd; padding: 0.5rem; text-align: left; vertical-align: top; }
+    .flag { color: #8a5a00; font-size: 0.85rem; }
+    .decision { font-weight: bold; }
+    .note, .hint { color: #555; font-size: 0.85rem; }
+    #status.error { color: #b00020; }
+    button { margin-right: 0.3rem; }
+  </style>
+</head>
+<body>
+  <h1 id="title">Candidates</h1>
+  <p id="status" class="note">Loading...</p>
+  <p class="hint">Scores come only from evidence quotes. A quality without enough evidence says so and is not counted as 0.
+    Names are hidden in this list. The final decision is always yours.</p>
+  <table id="table" hidden>
+    <thead><tr><th>#</th><th>Candidate</th><th>Score (0-100)</th><th>Coverage</th><th>Confidence</th><th>Flags</th><th>Your decision</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+<script src="/app/common.js"></script>
+<script>
+  const roleId = new URLSearchParams(location.search).get("role");
+  const statusBox = document.getElementById("status");
+
+  async function decide(candidateId, decision) {
+    const who = localStorage.getItem("decider") || prompt("Your name (saved with the decision):") || "employer";
+    localStorage.setItem("decider", who);
+    try {
+      await employerJson(`/decision/${candidateId}`, { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision, by_human: who }) });
+      load();
+    } catch (error) { statusBox.className = "error"; statusBox.textContent = error.message; }
+  }
+
+  function render(data) {
+    document.getElementById("title").textContent = "Candidates for: " + data.title;
+    const rows = document.getElementById("rows");
+    rows.replaceChildren();
+    data.candidates.forEach((c, index) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(h("td", index + 1));
+      const name = h("td"); const link = h("a", c.label);
+      link.href = `/app/candidate.html?role=${roleId}&candidate=${c.candidate_id}`;
+      name.appendChild(link);
+      if (c.status !== "scored") name.appendChild(h("div", "status: " + c.status, "hint"));
+      tr.appendChild(name);
+      tr.appendChild(h("td", c.final_percent === null ? "INSUFFICIENT EVIDENCE" : c.final_percent));
+      tr.appendChild(h("td", Math.round(c.coverage * 100) + "%"));
+      tr.appendChild(h("td", c.confidence || "-"));
+      const flags = h("td");
+      c.flags.forEach((f) => flags.appendChild(h("div", f.type.replace("_", " ") + ": " + f.note, "flag")));
+      tr.appendChild(flags);
+      const decision = h("td");
+      if (c.decision) decision.appendChild(h("div", c.decision.replace("_", " "), "decision"));
+      [["shortlist", "Shortlist"], ["ask_more", "Ask more"], ["reject", "Reject"]].forEach(([value, label]) => {
+        const button = h("button", label);
+        button.onclick = () => decide(c.candidate_id, value);
+        decision.appendChild(button);
+      });
+      tr.appendChild(decision);
+      rows.appendChild(tr);
+    });
+    document.getElementById("table").hidden = data.candidates.length === 0;
+    statusBox.className = "note";
+    statusBox.textContent = data.candidates.length ? "" : "No finished interviews yet.";
+  }
+
+  async function load() {
+    if (!roleId) { statusBox.className = "error"; statusBox.textContent = "Open as dashboard.html?role=<id>."; return; }
+    try { render(await employerJson(`/report/${roleId}`)); }
+    catch (error) { statusBox.className = "error"; statusBox.textContent = error.message; }
+  }
+  load();
+</script>
+</body>
+</html>

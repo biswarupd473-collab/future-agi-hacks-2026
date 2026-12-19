@@ -3,142 +3,164 @@ Kept up to date after every change. The full plan lives in MASTER_PLAN.txt.
 
 1. PROJECT OVERVIEW
 AI Hiring Agent for Future AGI Hacks 2026, Track 03 (Hiring and people).
-An employer gives a job description, pictures and metrics. The agent builds a
-role brief and scorecard, interviews candidates through a private link, and
-scores each quality with evidence. The human employer makes the final decision.
+An employer gives a job description, pictures and metrics. The agent writes a role brief and scorecard, the employer
+approves, then candidates are interviewed through one private link. The agent collects evidence quotes per quality,
+checks honesty with flags, scores with a scorer and a separate checker, and shows a ranked, name-hidden report.
+A person makes every final decision.
 
 2. FOLDER / FILE MAP
-MASTER_PLAN.txt             Full plan, theory, prompt list, timeline (renamed from workflow.txt)
-workflow.txt                This project map
-README.md                   Setup, run and test steps (skeleton)
-requirements.txt            Pinned Python dependencies
-.env.example                Names of the secret keys needed (no values)
-.gitignore                  Keeps .env, .venv, databases and uploads out of git
-backend/__init__.py         Makes backend a Python package
-backend/main.py             FastAPI app: GET /health, employer router, serves frontend/ at /app
-backend/deps.py             get_db: one SQLite connection per request (path from HIRING_DB_PATH or default)
-backend/qualities.py        The 7 quality keys and names (clear_need, skill, experience, honesty, mindset, multitasking, calm)
-backend/intake.py           Intake logic: file type check by first bytes, read picture/PDF/text, weights check, clarifying questions
-backend/scorecard.py        Brief + scorecard: models, fairness word check, LLM generation, save/load/approve
-backend/routes_employer.py  Router /employer: intake, generate, brief (get/edit), approve, link
-backend/links.py            Interview links: create_link (random token, expiry, max uses), check_link
-backend/routes_interview.py Router /interview: GET /interview/{token} (page), GET /interview/{token}/info
-backend/llm.py              LLM helper: call_llm (retries, timeout), call_llm_json (schema check, 1 retry), load_prompt, load_env_file
-frontend/index.html         Placeholder home page (not connected yet)
-frontend/intake.html        Employer intake form (calls POST /employer/intake)
-frontend/interview.html     Candidate intro + privacy notice + consent checkbox (Start button not connected yet)
-frontend/brief.html         Generate, read, edit and approve brief + scorecard (open as brief.html?role=<id>)
-db/__init__.py              Makes db a Python package
-db/database.py              SQLite schema + helpers: get_connection, insert_row, get_row, list_rows, create_role, get_role
-db/hiring.db                Created at first use, ignored by git
-uploads/                    Saved employer files (uploads/<role_id>/<random>.<ext>), created at first upload, ignored by git
-prompts/generate_brief.txt  Prompt: write role brief, good evidence per quality, question plan (JSON)
-prompts/read_image.txt      Vision prompt: read employer picture, return {text, requirements}
-prompts/json_retry.txt      Message sent to the LLM when its JSON was invalid
-tests/test_health.py        Tests for GET /health (3)
-tests/test_database.py      Tests for db/database.py (15)
-tests/test_llm.py           Tests for backend/llm.py using a fake server (15)
-tests/test_intake.py        Tests for intake logic and POST /employer/intake, with a fake vision model (27)
-tests/test_scorecard.py     Tests for brief/scorecard validation, fairness check, generate, edit, approve, with a fake LLM (34)
-tests/test_links.py         Tests for link creation/checking, POST /employer/link, candidate pages (21)
+MASTER_PLAN.txt              Full plan, theory, prompt list, timeline
+workflow.txt                 This project map
+README.md                    Setup, run, test, evals, tracing, demo mode, limits
+requirements.txt             Pinned Python dependencies
+.env.example                 Names of settings (no values). .env is ignored by git
+.gitignore                   Ignores .env, .venv, *.db (except demo/demo.db), uploads, eval logs
+render.yaml                  Render free web service blueprint (NOT tested on a real host)
 
-3. FRONTEND
-frontend/index.html: static placeholder, makes no API calls (not connected yet).
-frontend/intake.html (http://127.0.0.1:8000/app/intake.html): form -> POST /employer/intake (multipart).
-  Shows clarifying questions, errors, or the extracted text of each file, then links to brief.html.
-frontend/brief.html (http://127.0.0.1:8000/app/brief.html?role=<id>):
-  GET /employer/brief/{id} on load; buttons call POST /employer/generate/{id},
-  PUT /employer/brief/{id} (save edits), POST /employer/approve/{id}.
+backend/main.py              FastAPI app: routers, /health, serves frontend/ at /app, friendly 500 handler, startup (env, demo db, tracing)
+backend/deps.py              get_db (one connection per request), open_db, db_path, require_employer (token or local-only)
+backend/llm.py               LLM helper on the openai package: call_llm (retries, timeout), call_llm_json (schema check, 1 retry), load_prompt, load_env_file
+backend/tracing.py           Optional Future AGI tracing: setup_tracing (needs both FI keys), shutdown_tracing, traced_step(name)
+backend/qualities.py         The 7 qualities, CANDIDATE_QUALITIES (6, without clear_need), STATE_QUALITIES (main quality first)
+backend/textutil.py          normalize, quote_in (word-for-word quote check), clip
+backend/intake.py            Intake logic: file type by first bytes, read picture/PDF/text, weights check, clarifying questions
+backend/scorecard.py         Brief + scorecard models, fairness word check (BANNED_TERMS), LLM generation, save/load/approve
+backend/links.py             Interview links: create_link, check_link, consume_use (atomic)
+backend/redaction.py         Blind redaction: redact(), save_candidate_text, get_scoring_text (redacted copy only)
+backend/memory.py            Memory pack: pinned memory, knowledge base, conversation window + summary, build_system_prompt
+backend/interview.py         Interview state machine: start_interview, handle_answer, evidence extraction, follow-ups, resume, time limit
+backend/consistency.py       Honesty check: flags with quotes from both sides (never change scores)
+backend/scoring.py           Scorer (one call per quality), checker, summarize (final, coverage), rank_key
+backend/pipeline.py          After an interview: consistency, then scoring; sets candidate status
+backend/messages.py          Draft/edit/approve candidate messages (never sent by the app)
+backend/demo.py              Fixed demo role with approved brief and scorecard (no LLM), planned_questions()
+backend/demo_mode.py         DEMO_MODE=1: copy demo/demo.db into place if no database exists
+backend/routes_employer.py   /employer: intake, generate, brief (get/put), approve, link   [employer token]
+backend/routes_interview.py  /interview: page, info, consent, answer, resume, delete       [candidate session key]
+backend/routes_report.py     /report and /decision: ranked list, candidate page, decision, rescore, delete   [employer token]
+backend/routes_messages.py   /message: draft, list, edit, approve                           [employer token]
 
-4. BACKEND
-GET /health
-  input: none   output: {"status": "ok"}   handled by: backend/main.py health()
-POST /employer/intake
-  input: multipart form (title, work_description, hours, location, pay_range, must_haves,
-         deal_breakers, start_date, success_measures, weights as JSON, files)
-  output: {status: "needs_info", questions: [...]} (nothing saved)
-          or {status: "ok", role_id, files: [{id, type, extracted_text, warning}]}
-          HTTP 400 with a message for bad files, bad weights, too many files, over-long fields
-  handled by: backend/routes_employer.py employer_intake(), logic in backend/intake.py
-POST /employer/generate/{role_id}
-  input: none   output: {role_id, title, approved:false, brief, scorecard}
-  Calls the LLM (prompts/generate_brief.txt). 404 unknown role, 400 weights missing or plan fails fairness check,
-  502 LLM failure. Replaces earlier version and clears approval.   handled by: routes_employer.py generate_brief(), backend/scorecard.py
-GET /employer/brief/{role_id}
-  output: same shape; brief and scorecard are null until generated. 404 unknown role.
-PUT /employer/brief/{role_id}
-  input: {brief: {...}, scorecard: {qualities, weights, question_plan}}   output: saved plan with approved:false
-  400 with a readable message for invalid content or a fairness-rule word.   handled by: routes_employer.py edit_brief()
-POST /employer/approve/{role_id}
-  output: saved plan with approved:true. 409 if no brief/scorecard yet.   handled by: routes_employer.py approve_brief()
+db/database.py               SQLite schema, migration of old files, insert_row/get_row/list_rows/update_row/delete_row, create_role/get_role
+db/hiring.db                 Created at first use (ignored by git)
+demo/demo.db                 Database of a real eval run (10 scripted fake candidates). Used by DEMO_MODE
 
-POST /employer/link/{role_id}
-  input: optional JSON {expires_in_hours (1-720, default 72), max_uses (1-1000, default 50)}
-  output: {url, token, expires_at, max_uses}. 404 unknown role, 409 role not approved, 400 bad numbers.
-  handled by: routes_employer.py create_interview_link(), backend/links.py create_link()
-GET /interview/{token}
-  output: frontend/interview.html if the link is valid; otherwise a friendly HTML page:
-  404 invalid token, 410 expired or used up, 403 role no longer approved.   handled by: routes_interview.py
-GET /interview/{token}/info
-  output: {title, minutes} (nothing else about the role), or {detail} with the same status codes.
-  Opening the page does NOT increase used_count; that will happen when the candidate starts (Prompt 7).
+frontend/index.html          Home page with the steps
+frontend/common.js           employerFetch/employerJson (send X-Employer-Token), h() DOM helper
+frontend/intake.html         Employer intake form -> POST /employer/intake
+frontend/brief.html          Generate, edit, approve brief/scorecard; create interview link
+frontend/interview.html      Candidate page: consent, chat interview, resume, delete my data
+frontend/dashboard.html      Ranked list (names hidden) + decision buttons
+frontend/candidate.html      One candidate: scores, reasons, quotes, flags, transcript, decisions, message drafting
+
+prompts/                     One text file per LLM prompt: core_rules, generate_brief, read_image, extract_evidence, followup,
+                             summarize_turns, consistency, score, check, draft_message, judge_faithfulness, json_retry
+knowledge/                   Drop reference .txt/.pdf here (theory PDF, problem statement); loaded into the knowledge base
+uploads/                     Employer files (uploads/<role_id>/<random>.<ext>), ignored by git
+
+evals/test_candidates.json   10 scripted candidates (resume + answers per question)
+evals/checks.py              Our own checks: evidence cited, no identity in scoring text, same questions, tiers, fairness pair
+evals/judge.py               Faithfulness judge (ai-evaluation if importable, else local LLM judge)
+evals/run_evals.py           Runs the whole pipeline on the 10 candidates, prints/saves the table
+evals/results/               eval_results.md/json (latest), eval_results_run1/run2 (earlier runs), databases and logs (ignored)
+
+tests/                       331 tests, all with fake LLM replies (no key needed):
+  test_health 3, test_database 15, test_llm 15, test_intake 27, test_scorecard 34, test_links 21, test_tracing 9,
+  test_redaction 28, test_memory 18, test_interview 26, test_consistency 13, test_scoring 35, test_report 22,
+  test_messages 22, test_evals 17, test_safety 11, test_pages 15
+
+3. FRONTEND (page -> API calls)
+intake.html     -> POST /employer/intake (multipart); links to brief.html
+brief.html      -> GET/PUT /employer/brief/{id}, POST /employer/generate/{id}, POST /employer/approve/{id}, POST /employer/link/{id}
+interview.html  -> GET /interview/{token}/info, POST /interview/{token}/consent|answer|resume|delete   (session key kept in localStorage)
+dashboard.html  -> GET /report/{role}, POST /decision/{candidate}
+candidate.html  -> GET /report/{role}/{cand}, POST /decision/{cand}, POST /report/{role}/{cand}/rescore|delete,
+                   POST /message/{cand}/draft, PUT /message/item/{id}, POST /message/item/{id}/approve
+All employer pages send X-Employer-Token (from localStorage) through common.js. Pages are served at /app/<name>.
+
+4. BACKEND (method, path, input, output, handler)
+GET  /health                              none -> {"status":"ok"}                                  main.py
+POST /employer/intake                     multipart form + files -> {status:needs_info,questions} or {status:ok,role_id,files}   routes_employer.py / intake.py
+POST /employer/generate/{role_id}         none -> plan {brief, scorecard, approved:false}; 404, 400, 502                  routes_employer.py / scorecard.py
+GET  /employer/brief/{role_id}            -> plan (brief/scorecard null until generated)
+PUT  /employer/brief/{role_id}            {brief, scorecard} -> plan with approved:false; 400 for invalid or unfair content
+POST /employer/approve/{role_id}          -> plan approved:true; 409 if nothing to approve
+POST /employer/link/{role_id}             optional {expires_in_hours, max_uses} -> {url, token, expires_at, max_uses}; 409 if not approved   links.py
+GET  /interview/{token}                   -> interview.html, or a friendly page: 404 invalid, 410 expired/used up, 403 role not approved
+GET  /interview/{token}/info              -> {title, minutes}
+POST /interview/{token}/consent           {agree, display_name?, contact?, resume_text?} -> {session_key, ...view}     interview.start_interview
+POST /interview/{token}/answer            {session_key, answer, retry?} -> view {done,state,question,message,minutes_left,transcript}
+                                          400 bad input, 403 bad session, 409 finished, 503 + retry:true if the LLM failed (answer is saved)
+POST /interview/{token}/resume            {session_key} -> view (works after the link expires)
+POST /interview/{token}/delete            {session_key} -> {deleted:true}; removes the candidate and all their data
+GET  /report/{role_id}                    -> ranked list (labels "Candidate #id", final, coverage, confidence, flags, decision)   routes_report.py
+GET  /report/{role_id}/{candidate_id}     -> qualities with score/reason/quotes/turns/checker, flags, original details, transcript, decisions
+POST /report/{role_id}/{candidate_id}/rescore   -> starts consistency + scoring again in the background (409 if unfinished)
+POST /report/{role_id}/{candidate_id}/delete    -> deletes the candidate and all data
+POST /decision/{candidate_id}             {decision: shortlist|ask_more|reject, by_human} -> saved decision (the human gate)
+POST /message/{candidate_id}/draft        {kind: thank_you|shortlist|not_selected|schedule, details?} -> draft; 409 until the matching decision exists
+GET  /message/{candidate_id}              -> messages
+PUT  /message/item/{message_id}           {body} -> message (back to draft)
+POST /message/item/{message_id}/approve   -> message approved (the app has NO send route)
+Access: /employer, /report, /decision, /message need X-Employer-Token == EMPLOYER_TOKEN; with no token set, only local requests are allowed.
 
 5. API LIST
-GET /health            body: none                 response: {"status": "ok"}   called by: tests, manual checks
-POST /employer/intake  body: multipart (section 4)  response: section 4          called by: frontend/intake.html
-POST /employer/generate/{role_id}   no body   response: plan (section 4)           called by: frontend/brief.html
-GET  /employer/brief/{role_id}      no body   response: plan                       called by: frontend/brief.html
-PUT  /employer/brief/{role_id}      body: {brief, scorecard}   response: plan      called by: frontend/brief.html
-POST /employer/approve/{role_id}    no body   response: plan                       called by: frontend/brief.html
-POST /employer/link/{role_id}       optional JSON   response: {url, token, ...}    called by: nothing yet (no employer page; use curl/tests)
-GET  /interview/{token}             response: HTML page                            called by: candidate's browser
-GET  /interview/{token}/info        response: {title, minutes}                     called by: frontend/interview.html
+Same as section 4. Callers: the frontend pages in section 3, the tests, and evals/run_evals.py (calls the Python functions directly, not HTTP).
 
-6. DATABASE / STORAGE
-SQLite file db/hiring.db, created by db/database.py get_connection(). Tables:
-  roles, role_files, scorecards, links (key = token), candidates, interview_turns,
-  evidence, scores, flags, decisions
-  POST /employer/intake writes: roles (conditions_json, metrics_json incl. weights) and role_files.
-  generate/edit write roles.brief_json, roles.approved (reset to 0) and one scorecards row per role
-  (qualities_json = name + good_evidence per quality, weights_json = percents summing to 100, question_plan_json).
-  approve sets roles.approved = 1. POST /employer/link writes links (token, role_id, expires_at as UTC ISO text,
-  max_uses, used_count=0); interview routes read links and roles. All other tables are not used by any API yet.
-  Foreign keys are on. Deleting a role or candidate also deletes its child rows (ON DELETE CASCADE).
-  scores.score is NULL for INSUFFICIENT EVIDENCE (not 0). Score range 0-5 is enforced.
-  JSON fields (brief_json etc.) are stored as text; create_role/get_role convert to and from dicts.
-Files: uploads/<role_id>/<random name>.<ext>, written by backend/intake.py save_upload().
+6. DATABASE / STORAGE (SQLite, db/database.py)
+roles(id,title,brief_json,conditions_json,metrics_json,approved,created_at)        intake, scorecard, links, report
+role_files(id,role_id,type,path,extracted_text)                                     intake, scorecard, memory
+scorecards(id,role_id,qualities_json,weights_json,question_plan_json)               scorecard, interview, report
+links(token,role_id,expires_at,max_uses,used_count)                                 links, interview
+candidates(id,role_id,redacted_text,original_text,consent,status,session_hash,progress_json,started_at,display_name,contact)
+                                                                                     interview, redaction, report. status: in_progress, completed, scoring, scored, needs_rescore
+interview_turns(id,candidate_id,state,speaker,text,turn_no)                         interview (raw text), report, evals
+evidence(id,candidate_id,quality,quote,turn_no,strength)                            interview writes, scoring reads (the Evidence Ledger)
+scores(id,candidate_id,quality,score,confidence,reason,checker_status,evidence_ids,checker_note)   scoring writes, report reads. score NULL = INSUFFICIENT EVIDENCE
+flags(id,candidate_id,type,note)                                                    consistency, interview (instruction_attempt). note is JSON
+decisions(id,candidate_id,decision,by_human,time)                                   POST /decision
+messages(id,candidate_id,kind,body,status,created_at)                               messages. status draft|approved
+All child rows are deleted with their candidate or role (ON DELETE CASCADE). Old database files get new columns through _migrate().
+Files: uploads/<role_id>/ (employer files only; candidate photos are never used).
 
 7. DATA FLOW
-client -> GET /health -> backend/main.py -> {"status": "ok"}
-Intake: intake.html -> POST /employer/intake -> routes_employer.py -> intake.py
-   -> check weights and files (type decided from first bytes, 10 MB and 10 files limit)
-   -> if info is missing: return questions, save nothing
-   -> read each file: picture via backend/llm.py vision call, PDF via pypdf, .txt as text
-   -> create roles row + role_files rows, save files in uploads/<role_id>/ -> response shown on the page
-Brief: brief.html -> POST /employer/generate/{id} -> scorecard.py: reads role + role_files, normalizes weights to 100,
-   LLM call (call_llm_json, schema GeneratedPlan), fairness word check, save brief_json + scorecards row, approved=0
-   -> employer edits (PUT) or approves (POST /employer/approve/{id}) -> roles.approved = 1
-   Nothing may continue until approved: links.py refuses to create a link for an unapproved role,
-   and check_link also closes an existing link if the role becomes unapproved (for example after an edit).
-Link: POST /employer/link/{id} -> links.create_link (secrets.token_urlsafe(32)) -> url shared by the employer
-   -> candidate opens GET /interview/{token} -> check_link (exists, not expired, uses left, role approved)
-   -> interview.html -> GET /interview/{token}/info -> shows title + consent notice. Start is not connected yet.
+Intake:   intake.html -> POST /employer/intake -> intake.py (files checked by first bytes; pictures read by the vision model; PDF by pypdf)
+          -> missing info? return questions, save nothing -> roles + role_files
+Brief:    brief.html -> POST /employer/generate -> scorecard.py (LLM call, weights from the employer, fairness word check) -> brief_json + scorecards
+          -> employer edits (PUT) or approves -> roles.approved=1 (any edit clears approval)
+Link:     POST /employer/link -> links.create_link (token_urlsafe(32), expiry, max uses) -> employer shares the URL
+Interview: interview.html -> POST consent (creates candidate, resume saved + redacted, uses one link use, asks question 1)
+          -> POST answer: save the raw answer FIRST -> injection check -> redact the answer -> LLM extracts quotes -> quotes kept only if word-for-word
+          in the answer -> evidence rows -> if the stage's main quality is thin: up to 2 follow-ups (memory pack + redacted last turns), else next question
+          -> after the last stage (or 30 minutes): status completed -> background pipeline
+Pipeline: pipeline.run_for_candidate -> consistency.run_consistency (flags with two verified quotes) -> scoring.score_candidate:
+          valid_evidence (quotes re-checked against the redacted transcript) -> scorer, one call per quality -> rules (cite own evidence, reason ids ok)
+          -> confidence capped by evidence -> checker call (approve / adjust / reject) -> scores rows -> status scored
+Report:   dashboard.html -> GET /report -> scoring.summarize (weighted final over qualities with a score, coverage) + rank_key
+          -> candidate.html -> decision (POST /decision) -> optional message draft -> employer approves and copies it
+Blind scoring: only redacted text (resume, answers) reaches any scoring LLM call; original text is shown to the employer only on the candidate page.
+clear_need (Q1) is not scored for candidates (the employer's approval covers it); the other six weights are re-scaled.
 
 8. EXTERNAL SERVICES
-LLM provider: any OpenAI-style /chat/completions API (Groq and Gemini document one).
-  Used in backend/llm.py, and by backend/intake.py to read pictures (needs a vision-capable model in LLM_MODEL).
-  NOT tested against a real provider yet (no key).
-Settings in .env (names only): LLM_API_KEY, LLM_BASE_URL, LLM_MODEL.
-Future AGI (Prompt 12, not connected yet): FI_API_KEY, FI_SECRET_KEY.
+LLM: Superlinked SIE Serverless, OpenAI-style API, base https://api.superlinked.com/v1, model Qwen/Qwen3.8-27B-FP8. Used in backend/llm.py
+     (text, JSON, and image input for pictures). Checked with real calls: text, JSON, image (a red square), brief generation, summarizer,
+     the whole interview/consistency/scoring pipeline (evals/run_evals.py, 3 real runs), and an HTTP end-to-end run.
+     NOT checked: reading a real photo of job notes (only a plain red image and scripted text were sent).
+Settings (.env, names only): LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, EMPLOYER_TOKEN, FI_API_KEY, FI_SECRET_KEY, FI_PROJECT_NAME, FI_TRACING, DEMO_MODE, HIRING_DB_PATH.
+Future AGI tracing (traceAI-openai, fi-instrumentation-otel): optional, only with both FI keys. Not verified against a live Future AGI account.
+ai-evaluation: does not install on Python 3.14 (litellm -> fastuuid). evals/judge.py tries it and falls back to a local LLM judge. The fallback is what ran.
+Email/calendar: not used. The app never sends messages.
 
 9. HOW TO RUN AND TEST
-Setup:  python -m venv .venv ; .venv\Scripts\Activate.ps1 ; pip install -r requirements.txt
-Run:    uvicorn backend.main:app --reload   (then open http://127.0.0.1:8000/app/intake.html)
+Setup:  python -m venv .venv ; .venv\Scripts\Activate.ps1 ; pip install -r requirements.txt ; copy .env.example .env  (then fill .env)
+Run:    uvicorn backend.main:app --reload   -> http://127.0.0.1:8000/app/index.html
 Test:   python -m pytest
+Evals:  python -m evals.run_evals --db evals\results\new_run.db      (about 15 minutes, uses the LLM key)
+Demo:   set DEMO_MODE=1 (starts from demo/demo.db when no database exists)
+Deploy: render.yaml (see README). Set EMPLOYER_TOKEN before exposing anything.
 
 10. LAST UPDATED
-17 Dec 2026: Prompt 5 built. Interview links and the candidate intro page, 115 tests pass.
-  Prompt 4: generate/edit/approve brief + scorecard and brief.html (fake LLM only).
-  NOT checked: real LLM output, and brief.html / interview.html in a browser.
-Earlier: Prompt 3 intake (live-checked with text files; picture reading not checked with a real vision model),
-  Prompt 2 LLM helper, Prompt 1 SQLite tables, Prompt 0 project setup and /health.
+17-19 Dec 2026: Prompts 0-15 built. 331 tests pass. Three real eval runs (see README and evals/results). One real HTTP end-to-end run.
+Fixed because evals showed it: (1) redaction left a place name after a college name ("Sunrise Polytechnic Institute, Bhagalpur") and
+"Women's College" lost its college match; (2) score reasons mixed in evidence from other qualities, so scoring is now one call per quality
+and a reason may only cite its own evidence.
+Not verified: pages in a real browser, Future AGI dashboard, Render deploy, picture reading with a real photo.

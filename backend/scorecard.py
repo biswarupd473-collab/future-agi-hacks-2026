@@ -10,12 +10,15 @@ from pydantic import BaseModel, field_validator, model_validator
 
 from backend.llm import call_llm_json, load_prompt
 from backend.qualities import QUALITIES
+from backend.tracing import traced_step
 from db.database import get_row, insert_row, list_rows, update_row
 
 # The interview stages that need questions or tasks (MASTER_PLAN.txt section 4.3).
 PLAN_STATES = ["BACKGROUND", "SKILL_TASK", "CONSISTENCY", "SITUATIONS", "MULTITASK"]
 
 MAX_INTAKE_TEXT_CHARS = 20000
+# A real run took about 28 seconds, so the default 30 seconds is too tight for this call.
+GENERATION_TIMEOUT_SECONDS = 120
 
 # Words that must never appear in questions or evidence lists (fairness rules, section 3.5).
 BANNED_TERMS = re.compile(
@@ -159,10 +162,11 @@ def generate_for_role(conn: sqlite3.Connection, role_id: int) -> tuple[RoleBrief
     metrics = json.loads(role["metrics_json"] or "{}")
     weights = normalize_weights(metrics.get("weights", {}))
 
-    plan = call_llm_json(
-        load_prompt("generate_brief"),
-        [{"role": "user", "content": _intake_for_prompt(conn, role)}],
-        GeneratedPlan)
+    with traced_step("generate_brief", role_id=role_id):
+        plan = call_llm_json(
+            load_prompt("generate_brief"),
+            [{"role": "user", "content": _intake_for_prompt(conn, role)}],
+            GeneratedPlan, timeout=GENERATION_TIMEOUT_SECONDS)
     try:
         scorecard = build_scorecard(plan, weights)
     except ValueError as error:

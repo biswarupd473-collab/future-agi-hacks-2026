@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import httpx
+import openai
 from pydantic import BaseModel, ValidationError
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -66,6 +67,7 @@ def call_llm(system_prompt: str, messages: list[dict], *, temperature: float = 0
     Output: the reply text.
     Errors: LLMError if settings are missing, the call keeps failing, or the reply is empty.
     Retries happen only for timeouts, network errors, HTTP 429 and HTTP 5xx.
+    The call goes through the openai package so Future AGI tracing (traceAI) can see it.
     """
     load_env_file()
     api_key = os.environ.get("LLM_API_KEY")
@@ -74,44 +76,43 @@ def call_llm(system_prompt: str, messages: list[dict], *, temperature: float = 0
     if not (api_key and base_url and model):
         raise LLMError("LLM is not configured. Set LLM_API_KEY, LLM_BASE_URL and LLM_MODEL in .env.")
 
-    body = {
-        "model": model,
-        "temperature": temperature,
-        "messages": [{"role": "system", "content": system_prompt}, *messages],
-    }
-    url = base_url.rstrip("/") + "/chat/completions"
-    headers = {"Authorization": f"Bearer {api_key}"}
-
+    full_messages = [{"role": "system", "content": system_prompt}, *messages]
+    # max_retries=0: we do our own retries below so the rules are the same and visible in one place.
+    client = openai.OpenAI(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=0,
+                           http_client=httpx.Client(transport=transport) if transport else None)
     last_problem = "unknown error"
-    with httpx.Client(timeout=timeout, transport=transport) as client:
+    try:
         for attempt in range(retries):
             try:
-                response = client.post(url, json=body, headers=headers)
-            except (httpx.TimeoutException, httpx.TransportError):
+                completion = client.chat.completions.create(
+                    model=model, messages=full_messages, temperature=temperature)
+            except (openai.APITimeoutError, openai.APIConnectionError):
                 last_problem = "the LLM did not respond in time"
+            except (openai.RateLimitError, openai.InternalServerError) as error:
+                last_problem = f"the LLM service was busy (HTTP {error.status_code})"
+            except openai.APIStatusError as error:
+                # Other 4xx errors (bad key, bad request) will not fix themselves.
+                raise LLMError(f"The LLM rejected the request (HTTP {error.status_code}).")
+            except openai.OpenAIError:
+                raise LLMError("The LLM sent a reply in an unexpected format.")
             else:
-                if response.status_code == 200:
-                    return _read_reply(response)
-                if response.status_code == 429 or response.status_code >= 500:
-                    last_problem = f"the LLM service was busy (HTTP {response.status_code})"
-                else:
-                    # Other 4xx errors (bad key, bad request) will not fix themselves.
-                    raise LLMError(f"The LLM rejected the request (HTTP {response.status_code}).")
+                return _read_reply(completion)
             if attempt < retries - 1:
                 time.sleep(backoff * (2 ** attempt))
+    finally:
+        client.close()
     raise LLMError(f"Could not get an answer: {last_problem}. Please try again.")
 
 
-def _read_reply(response: httpx.Response) -> str:
-    """Pull the reply text out of an OpenAI-style response, or raise LLMError."""
+def _read_reply(completion) -> str:
+    """Pull the reply text out of an OpenAI-style completion, or raise LLMError."""
     try:
-        text = response.json()["choices"][0]["message"]["content"]
-    except (ValueError, KeyError, IndexError, TypeError):
+        text = completion.choices[0].message.content
+    except (AttributeError, IndexError, TypeError):
         raise LLMError("The LLM sent a reply in an unexpected format.")
     if not isinstance(text, str) or not text.strip():
         raise LLMError("The LLM sent an empty reply.")
     return text
-
 
 def _extract_json(text: str):
     """Parse JSON from a reply, tolerating ```json fences and text around the object."""

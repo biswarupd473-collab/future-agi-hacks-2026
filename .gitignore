@@ -11,3 +11,12 @@ __pycache__/
 *.db
 *.sqlite3
 uploads/
+
+# Eval run artifacts (the summary files eval_results.md/json are kept)
+evals/results/run.log
+evals/results/eval.db
+evals/results/run2.log
+
+# The demo database is made from scripted fake candidates and is kept on purpose
+!demo/demo.db
+evals/results/run3.log

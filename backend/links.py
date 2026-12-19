@@ -49,6 +49,17 @@ def create_link(conn: sqlite3.Connection, role_id: int, expires_in_hours: int = 
     return {"token": token, "expires_at": expires_at, "max_uses": max_uses}
 
 
+def consume_use(conn: sqlite3.Connection, token: str) -> bool:
+    """Use up one use of a link, in a single step so two candidates cannot both take the last use.
+
+    Output: True if a use was taken, False if none were left.
+    """
+    cursor = conn.execute(
+        "UPDATE links SET used_count = used_count + 1 WHERE token = ? AND used_count < max_uses", (token,))
+    conn.commit()
+    return cursor.rowcount == 1
+
+
 def check_link(conn: sqlite3.Connection, token: str) -> dict:
     """Check that a token is real, not expired and not used up.
 

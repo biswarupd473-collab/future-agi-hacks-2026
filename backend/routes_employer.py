@@ -8,12 +8,12 @@ from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request
 from pydantic import ValidationError
 
 from backend import intake, links, scorecard
-from backend.deps import get_db
+from backend.deps import get_db, require_employer
 from backend.links import LinkError, create_link
 from backend.llm import LLMError
 from db.database import create_role, insert_row
 
-router = APIRouter(prefix="/employer", tags=["employer"])
+router = APIRouter(prefix="/employer", tags=["employer"], dependencies=[Depends(require_employer)])
 
 MAX_FIELD_CHARS = 5000
 
