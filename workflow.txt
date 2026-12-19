@@ -45,6 +45,7 @@ db/hiring.db                 Created at first use (ignored by git)
 demo/demo.db                 Database of a real eval run (10 scripted fake candidates). Used by DEMO_MODE
 
 frontend/index.html          Home page with the steps
+frontend/style.css           Shared look for all pages (navy + gold, serif headings, cards). No page has inline CSS
 frontend/common.js           employerFetch/employerJson (send X-Employer-Token), h() DOM helper
 frontend/intake.html         Employer intake form -> POST /employer/intake
 frontend/brief.html          Generate, edit, approve brief/scorecard; create interview link
@@ -63,10 +64,10 @@ evals/judge.py               Faithfulness judge (ai-evaluation if importable, el
 evals/run_evals.py           Runs the whole pipeline on the 10 candidates, prints/saves the table
 evals/results/               eval_results.md/json (latest), eval_results_run1/run2 (earlier runs), databases and logs (ignored)
 
-tests/                       331 tests, all with fake LLM replies (no key needed):
-  test_health 3, test_database 15, test_llm 15, test_intake 27, test_scorecard 34, test_links 21, test_tracing 9,
+tests/                       333 tests, all with fake LLM replies (no key needed):
+  test_health 4, test_database 15, test_llm 15, test_intake 27, test_scorecard 34, test_links 21, test_tracing 9,
   test_redaction 28, test_memory 18, test_interview 26, test_consistency 13, test_scoring 35, test_report 22,
-  test_messages 22, test_evals 17, test_safety 11, test_pages 15
+  test_messages 22, test_evals 17, test_safety 11, test_pages 16
 
 3. FRONTEND (page -> API calls)
 intake.html     -> POST /employer/intake (multipart); links to brief.html
@@ -159,7 +160,7 @@ Demo:   set DEMO_MODE=1 (starts from demo/demo.db when no database exists)
 Deploy: render.yaml (see README). Set EMPLOYER_TOKEN before exposing anything.
 
 10. LAST UPDATED
-17-19 Dec 2026: Prompts 0-15 built. 331 tests pass. Three real eval runs (see README and evals/results). One real HTTP end-to-end run.
+19 Dec 2026: Added frontend/style.css and a common page frame (checked in Edge screenshots). Prompts 0-15 built. 333 tests pass. Three real eval runs (see README and evals/results). One real HTTP end-to-end run.
 Fixed because evals showed it: (1) redaction left a place name after a college name ("Sunrise Polytechnic Institute, Bhagalpur") and
 "Women's College" lost its college match; (2) score reasons mixed in evidence from other qualities, so scoring is now one call per quality
 and a reason may only cite its own evidence.

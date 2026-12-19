@@ -6,19 +6,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dashboard - AI Hiring Agent</title>
-  <style>
-    body { font-family: sans-serif; max-width: 980px; margin: 2rem auto; padding: 0 1rem; }
-    table { border-collapse: collapse; width: 100%; }
-    th, td { border-bottom: 1px solid #ddd; padding: 0.5rem; text-align: left; vertical-align: top; }
-    .flag { color: #8a5a00; font-size: 0.85rem; }
-    .decision { font-weight: bold; }
-    .note, .hint { color: #555; font-size: 0.85rem; }
-    #status.error { color: #b00020; }
-    button { margin-right: 0.3rem; }
-  </style>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23101a33%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%277%27 fill=%27%23f2b134%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app/style.css">
 </head>
 <body>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="/app/index.html">AI Hiring Agent</a><span class="topbar-tag">Evidence first. A person decides.</span></div></header>
+<main class="page wide">
   <h1 id="title">Candidates</h1>
   <p id="status" class="note">Loading...</p>
   <p class="hint">Scores come only from evidence quotes. A quality without enough evidence says so and is not counted as 0.
@@ -27,6 +22,7 @@
     <thead><tr><th>#</th><th>Candidate</th><th>Score (0-100)</th><th>Coverage</th><th>Confidence</th><th>Flags</th><th>Your decision</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
+</main>
 <script src="/app/common.js"></script>
 <script>
   const roleId = new URLSearchParams(location.search).get("role");
@@ -63,7 +59,7 @@
       const decision = h("td");
       if (c.decision) decision.appendChild(h("div", c.decision.replace("_", " "), "decision"));
       [["shortlist", "Shortlist"], ["ask_more", "Ask more"], ["reject", "Reject"]].forEach(([value, label]) => {
-        const button = h("button", label);
+        const button = h("button", label, "btn-" + value);
         button.onclick = () => decide(c.candidate_id, value);
         decision.appendChild(button);
       });

@@ -8,20 +8,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Interview</title>
-  <style>
-    body { font-family: sans-serif; max-width: 680px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
-    .error { color: #b00020; }
-    .note { color: #555; font-size: 0.9rem; }
-    button { padding: 0.5rem 1.2rem; }
-    textarea, input[type=text] { width: 100%; box-sizing: border-box; padding: 0.4rem; margin-top: 0.3rem; }
-    #chat { margin: 1rem 0; }
-    .msg { padding: 0.6rem 0.8rem; margin: 0.4rem 0; border-radius: 6px; white-space: pre-wrap; }
-    .agent { background: #eef2ff; }
-    .candidate { background: #f4f4f4; margin-left: 2rem; }
-    #timer { float: right; color: #555; }
-  </style>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23101a33%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%277%27 fill=%27%23f2b134%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app/style.css">
 </head>
 <body>
+<header class="topbar"><div class="topbar-inner"><span class="brand">AI Hiring Agent</span><span class="topbar-tag">Evidence first. A person decides.</span></div></header>
+<main class="page narrow">
   <h1 id="title">Interview</h1>
   <div id="message"></div>
 
@@ -52,6 +44,7 @@
     <p><button id="delete" class="note">Delete my data</button></p>
   </div>
 
+</main>
 <script>
   // The token is the last part of this page's address: /interview/<token>
   const token = location.pathname.split("/").filter(Boolean).pop();

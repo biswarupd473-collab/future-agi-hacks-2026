@@ -5,19 +5,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Employer intake - AI Hiring Agent</title>
-  <style>
-    body { font-family: sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
-    label { display: block; margin-top: 0.8rem; font-weight: bold; }
-    input[type=text], textarea { width: 100%; box-sizing: border-box; padding: 0.4rem; }
-    .weight { display: flex; align-items: center; gap: 0.5rem; }
-    .weight span { flex: 1; font-weight: normal; }
-    .weight input { width: 5rem; }
-    #result { margin-top: 1.5rem; padding: 1rem; background: #f4f4f4; white-space: pre-wrap; }
-    .error { color: #b00020; }
-  </style>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23101a33%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%277%27 fill=%27%23f2b134%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app/style.css">
 </head>
 <body>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="/app/index.html">AI Hiring Agent</a><span class="topbar-tag">Evidence first. A person decides.</span></div></header>
+<main class="page narrow">
   <h1>Employer intake</h1>
   <p>Upload pictures of your job notes (employer pictures only, never candidate photos).</p>
 
@@ -43,6 +38,7 @@
 
   <div id="result" hidden></div>
 
+</main>
 <script src="/app/common.js"></script>
 <script>
   // The 7 qualities. Keys must match backend/qualities.py.

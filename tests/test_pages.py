@@ -56,3 +56,11 @@ def test_pages_never_use_innerhtml_with_data():
             if "innerHTML" in line and not line.strip().startswith("//"):
                 # The only allowed use builds a fixed template from constants (intake.html weights row).
                 assert name == "intake.html" and "data-key" in line, f"{name}: {line.strip()}"
+
+
+def test_every_page_loads_the_shared_stylesheet_and_has_no_inline_styles():
+    assert TestClient(app).get("/app/style.css").status_code == 200
+    for name in [p for p in PAGES if p.endswith(".html")]:
+        source = (FRONTEND / name).read_text(encoding="utf-8")
+        assert '<link rel="stylesheet" href="/app/style.css">' in source, name
+        assert "<style>" not in source, f"{name} still has an inline style block"

@@ -1,28 +1,45 @@
 <!-- index.html
-     Home page of the AI Hiring Agent: where an employer starts, and a reminder of how it works.
+     Home page of the AI Hiring Agent: what it does, the four steps, and where the employer starts.
      It exists so there is one obvious place to begin; candidates never come here (they use their link). -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AI Hiring Agent</title>
-  <style>
-    body { font-family: sans-serif; max-width: 720px; margin: 3rem auto; padding: 0 1rem; line-height: 1.6; }
-    .note { color: #555; font-size: 0.9rem; }
-  </style>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23101a33%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%277%27 fill=%27%23f2b134%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app/style.css">
 </head>
 <body>
-  <h1>AI Hiring Agent</h1>
-  <p>An employer describes the job. The agent writes a role brief and scorecard, interviews candidates
-     through one private link, collects evidence for each quality, and explains every score.
-     <strong>A person always makes the final decision.</strong></p>
-  <ol>
-    <li><a href="/app/intake.html">Describe the job</a> (details, pictures, what success looks like)</li>
-    <li>Review, edit and approve the brief and scorecard, then create the interview link</li>
-    <li>Share the link with candidates</li>
-    <li>Open the candidate dashboard, read the evidence, and decide</li>
-  </ol>
-  <p class="note">Already have a role? Open <code>/app/brief.html?role=1</code> or <code>/app/dashboard.html?role=1</code>
-     (replace 1 with your role number).</p>
+  <section class="hero">
+    <div class="hero-inner">
+      <span class="brand">AI Hiring Agent</span>
+      <h1>Hire on <em>evidence</em>, not on guesses.</h1>
+      <p>Describe the job once. The agent interviews every candidate through one private link, collects quotes
+         for each quality, and explains every score. <strong style="color:#fff">A person always makes the final decision.</strong></p>
+      <a class="cta" href="/app/intake.html">Describe the job</a>
+    </div>
+  </section>
+
+  <main class="page">
+    <h2 style="margin-top:0">How it works</h2>
+    <ol class="steps">
+      <li><strong>Describe the job</strong>Details, pictures of your notes, and what success looks like.</li>
+      <li><strong>Approve the plan</strong>Review the role brief and scorecard, edit if needed, then create the link.</li>
+      <li><strong>Share the link</strong>Every candidate gets the same questions and can pause and come back.</li>
+      <li><strong>Read the evidence</strong>See each score with its quotes, flags to ask about, then decide.</li>
+    </ol>
+
+    <h2>What you can count on</h2>
+    <ul class="promise">
+      <li>Every score cites real quotes</li>
+      <li>"Not enough evidence" is an allowed answer</li>
+      <li>Names, age, gender and college are hidden from scoring</li>
+      <li>Nothing is sent or decided without you</li>
+    </ul>
+
+    <p class="note" style="margin-top:2rem">Already have a role? Open <code>/app/brief.html?role=1</code> or
+       <code>/app/dashboard.html?role=1</code> (replace 1 with your role number).</p>
+  </main>
 </body>
 </html>

@@ -7,22 +7,14 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Candidate - AI Hiring Agent</title>
-  <style>
-    body { font-family: sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
-    .card { border: 1px solid #ccc; padding: 0.6rem 1rem; margin: 0.8rem 0; border-radius: 6px; }
-    .insufficient { background: #fafafa; color: #555; }
-    .quote { border-left: 3px solid #99a; padding-left: 0.6rem; margin: 0.3rem 0; }
-    .flag { background: #fff6e0; padding: 0.4rem 0.8rem; margin: 0.4rem 0; }
-    .hint, .note { color: #555; font-size: 0.85rem; }
-    .msg { white-space: pre-wrap; background: #f4f4f4; padding: 0.6rem; }
-    #status.error { color: #b00020; }
-    .agent { color: #335; } .candidate { color: #000; margin-left: 1.5rem; }
-    textarea { width: 100%; box-sizing: border-box; }
-    button { margin-right: 0.3rem; }
-  </style>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23101a33%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%277%27 fill=%27%23f2b134%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app/style.css">
 </head>
 <body>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="/app/index.html">AI Hiring Agent</a><span class="topbar-tag">Evidence first. A person decides.</span></div></header>
+<main class="page">
   <p><a id="back" href="#">&larr; Back to the list</a></p>
   <h1 id="title">Candidate</h1>
   <p id="status" class="note">Loading...</p>
@@ -56,6 +48,7 @@
     <h2>Transcript</h2>
     <div id="transcript"></div>
   </div>
+</main>
 <script src="/app/common.js"></script>
 <script>
   const params = new URLSearchParams(location.search);
