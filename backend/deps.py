@@ -52,5 +52,8 @@ def require_employer(request: Request) -> None:
             raise HTTPException(status_code=401, detail="Employer access token is missing or wrong.")
         return
     host = request.client.host if request.client else ""
-    if host not in LOCAL_HOSTS:
+    # Port-forwarding tools (ngrok, cloudflared, VS Code tunnels) connect from this machine, so every
+    # request looks local. They add forwarding headers, which means the request really came from outside.
+    forwarded = any(request.headers.get(h) for h in ("x-forwarded-for", "forwarded", "x-forwarded-host"))
+    if forwarded or host not in LOCAL_HOSTS:
         raise HTTPException(status_code=403, detail="Employer pages are only open locally until EMPLOYER_TOKEN is set.")

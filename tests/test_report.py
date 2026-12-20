@@ -216,3 +216,27 @@ def test_candidate_pages_do_not_need_the_employer_token(conn, role_id, monkeypat
         assert TestClient(app).get("/interview/not-a-token/info").status_code == 404  # not 401
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize("header", ["X-Forwarded-For", "Forwarded", "X-Forwarded-Host"])
+def test_forwarded_requests_are_refused_when_no_token_is_set(conn, role_id, monkeypatch, header):
+    """A tunnel (ngrok, cloudflared) connects from this machine, so it must not count as local."""
+    monkeypatch.delenv("EMPLOYER_TOKEN", raising=False)
+    app.dependency_overrides[get_db] = lambda: conn
+    try:
+        local = TestClient(app, client=("127.0.0.1", 5000))
+        assert local.get(f"/report/{role_id}", headers={header: "203.0.113.9"}).status_code == 403
+        assert local.get(f"/report/{role_id}").status_code == 200  # same client without the header is fine
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_forwarded_requests_with_the_right_token_are_allowed(conn, role_id, monkeypatch):
+    monkeypatch.setenv("EMPLOYER_TOKEN", "s3cret-token")
+    app.dependency_overrides[get_db] = lambda: conn
+    try:
+        response = TestClient(app).get(f"/report/{role_id}", headers={
+            "X-Employer-Token": "s3cret-token", "X-Forwarded-For": "203.0.113.9"})
+        assert response.status_code == 200
+    finally:
+        app.dependency_overrides.clear()
