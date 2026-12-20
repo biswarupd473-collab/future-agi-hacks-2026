@@ -15,7 +15,7 @@ README.md                    Setup, run, test, evals, tracing, demo mode, limits
 requirements.txt             Pinned Python dependencies
 .env.example                 Names of settings (no values). .env is ignored by git
 .gitignore                   Ignores .env, .venv, *.db (except demo/demo.db), uploads, eval logs
-render.yaml                  Render free web service blueprint (NOT tested on a real host)
+render.yaml                  Render free web service blueprint, Python pinned to 3.14.7 (NOT tested on a real host)
 
 backend/main.py              FastAPI app: routers, /health, serves frontend/ at /app, friendly 500 handler, startup (env, demo db, tracing)
 backend/deps.py              get_db (one connection per request), open_db, db_path, require_employer (token or local-only)
