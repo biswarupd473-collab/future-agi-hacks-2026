@@ -23,7 +23,7 @@ backend/llm.py               LLM helper on the openai package: call_llm (retries
 backend/tracing.py           Optional Future AGI tracing: setup_tracing (needs both FI keys), shutdown_tracing, traced_step(name)
 backend/qualities.py         The 7 qualities, CANDIDATE_QUALITIES (6, without clear_need), STATE_QUALITIES (main quality first)
 backend/textutil.py          normalize, quote_in (word-for-word quote check), clip
-backend/intake.py            Intake logic: file type by first bytes, read picture/PDF/text, weights check, clarifying questions
+backend/intake.py            Intake logic: file type by first bytes, read picture/PDF/text, weights check, custom attribute check (parse_custom_fields, max 10), clarifying questions
 backend/scorecard.py         Brief + scorecard models, fairness word check (BANNED_TERMS), LLM generation, save/load/approve
 backend/links.py             Interview links: create_link, check_link, consume_use (atomic)
 backend/redaction.py         Blind redaction: redact(), save_candidate_text, get_scoring_text (redacted copy only)
@@ -47,7 +47,7 @@ demo/demo.db                 Database of a real eval run (10 scripted fake candi
 frontend/index.html          Home page with the steps
 frontend/style.css           Shared look for all pages (navy + gold, serif headings, cards). No page has inline CSS
 frontend/common.js           employerFetch/employerJson (send X-Employer-Token), h() DOM helper
-frontend/intake.html         Employer intake form -> POST /employer/intake
+frontend/intake.html         Employer intake form (full-width, bordered boxes 3 per row, +10 button per quality, + button for custom attributes) -> POST /employer/intake
 frontend/brief.html          Generate, edit, approve brief/scorecard; create interview link
 frontend/interview.html      Candidate page: consent, chat interview, resume, delete my data
 frontend/dashboard.html      Ranked list (names hidden) + decision buttons
@@ -65,12 +65,12 @@ evals/run_evals.py           Runs the whole pipeline on the 10 candidates, print
 evals/results/               eval_results.md/json (latest), eval_results_run1/run2 (earlier runs), databases and logs (ignored)
 
 tests/                       333 tests, all with fake LLM replies (no key needed):
-  test_health 4, test_database 15, test_llm 15, test_intake 27, test_scorecard 34, test_links 21, test_tracing 9,
+  test_health 4, test_database 15, test_llm 15, test_intake 40, test_scorecard 34, test_links 21, test_tracing 9,
   test_redaction 28, test_memory 18, test_interview 26, test_consistency 13, test_scoring 35, test_report 22,
   test_messages 22, test_evals 17, test_safety 11, test_pages 16
 
 3. FRONTEND (page -> API calls)
-intake.html     -> POST /employer/intake (multipart); links to brief.html
+intake.html     -> POST /employer/intake (multipart: job fields, weights JSON, custom_fields JSON, files); links to brief.html
 brief.html      -> GET/PUT /employer/brief/{id}, POST /employer/generate/{id}, POST /employer/approve/{id}, POST /employer/link/{id}
 interview.html  -> GET /interview/{token}/info, POST /interview/{token}/consent|answer|resume|delete   (session key kept in localStorage)
 dashboard.html  -> GET /report/{role}, POST /decision/{candidate}
@@ -80,7 +80,7 @@ All employer pages send X-Employer-Token (from localStorage) through common.js. 
 
 4. BACKEND (method, path, input, output, handler)
 GET  /health                              none -> {"status":"ok"}                                  main.py
-POST /employer/intake                     multipart form + files -> {status:needs_info,questions} or {status:ok,role_id,files}   routes_employer.py / intake.py
+POST /employer/intake                     multipart form (+ optional custom_fields JSON [{name,value}], saved in conditions_json) + files -> {status:needs_info,questions} or {status:ok,role_id,files}   routes_employer.py / intake.py
 POST /employer/generate/{role_id}         none -> plan {brief, scorecard, approved:false}; 404, 400, 502                  routes_employer.py / scorecard.py
 GET  /employer/brief/{role_id}            -> plan (brief/scorecard null until generated)
 PUT  /employer/brief/{role_id}            {brief, scorecard} -> plan with approved:false; 400 for invalid or unfair content
@@ -165,3 +165,4 @@ Fixed because evals showed it: (1) redaction left a place name after a college n
 "Women's College" lost its college match; (2) score reasons mixed in evidence from other qualities, so scoring is now one call per quality
 and a reason may only cite its own evidence.
 Not verified: pages in a real browser, Future AGI dashboard, Render deploy, picture reading with a real photo.
+Intake page redesign: boxes in a 3-per-row full-width grid, +10 button beside each quality weight (cap 100), + button to add custom job attributes (sent as custom_fields, stored in roles.conditions_json, read by brief generation). Not verified: custom attributes with a real LLM brief run, and the phone-size layout.

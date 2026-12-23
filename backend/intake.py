@@ -148,6 +148,51 @@ def parse_weights(raw: str) -> dict[str, int]:
     return weights
 
 
+MAX_CUSTOM_FIELDS = 10
+MAX_CUSTOM_NAME_CHARS = 60
+
+
+def parse_custom_fields(raw: str, reserved: set[str], max_value_chars: int) -> dict[str, str]:
+    """Parse extra job details the employer added, e.g. [{"name": "Dress code", "value": "Smart casual"}].
+
+    Input: JSON text (may be empty), the names already used by the standard fields, and the longest allowed value.
+    Output: dict of name -> value. Rows with an empty name and an empty value are skipped, and so are rows with
+        a name but no value (nothing to tell the model).
+    Errors: IntakeError for bad JSON, too many rows, a value without a name, a name that is too long or clashes
+        with a standard field or another row, or a value that is too long.
+    """
+    if not raw.strip():
+        return {}
+    try:
+        rows = json.loads(raw)
+    except ValueError:
+        raise IntakeError("Custom attributes must be valid JSON.")
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise IntakeError("Custom attributes must be a list of {name, value} items.")
+    if len(rows) > MAX_CUSTOM_FIELDS:
+        raise IntakeError(f"Too many custom attributes. The limit is {MAX_CUSTOM_FIELDS}.")
+    result: dict[str, str] = {}
+    for row in rows:
+        name, value = row.get("name", ""), row.get("value", "")
+        if not isinstance(name, str) or not isinstance(value, str):
+            raise IntakeError("Each custom attribute needs a text name and a text value.")
+        # Collapse all whitespace (including newlines) so a name cannot break the line it is shown on.
+        name, value = " ".join(name.split()), value.strip()
+        if not name and not value:
+            continue
+        if not name:
+            raise IntakeError("A custom attribute has a value but no name.")
+        if len(name) > MAX_CUSTOM_NAME_CHARS:
+            raise IntakeError(f"A custom attribute name is too long (limit {MAX_CUSTOM_NAME_CHARS} characters).")
+        if len(value) > max_value_chars:
+            raise IntakeError(f"Custom attribute '{name}' is too long (limit {max_value_chars} characters).")
+        if name.lower() in reserved or name.lower() in {k.lower() for k in result}:
+            raise IntakeError(f"The custom attribute name '{name}' is already used.")
+        if value:
+            result[name] = value
+    return result
+
+
 def clarifying_questions(fields: dict, weights: dict, has_files: bool) -> list[str]:
     """List what is missing, as questions, instead of guessing.
 

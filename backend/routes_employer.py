@@ -30,12 +30,14 @@ def employer_intake(
     start_date: str = Form(""),
     success_measures: str = Form(""),
     weights: str = Form(""),
+    custom_fields: str = Form(""),
     files: list[UploadFile] = File(default=[]),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> dict:
     """Take the employer's job details, pictures and metrics, and save them as a new role.
 
-    Input (multipart form): job fields, weights as JSON ({"skill": 30, ...}), and files.
+    Input (multipart form): job fields, weights as JSON ({"skill": 30, ...}), optional custom_fields as JSON
+        ([{"name": "Dress code", "value": "Smart casual"}]; saved with the job conditions), and files.
     Output: {"status": "needs_info", "questions": [...]} if something important is missing
         (nothing is saved), else {"status": "ok", "role_id": n, "files": [...]}.
     Errors: HTTP 400 with a readable message for bad files, weights or over-long fields.
@@ -51,6 +53,7 @@ def employer_intake(
             if len(value) > MAX_FIELD_CHARS:
                 raise intake.IntakeError(f"'{name}' is too long (limit {MAX_FIELD_CHARS} characters).")
         parsed_weights = intake.parse_weights(weights)
+        extra = intake.parse_custom_fields(custom_fields, {k.lower() for k in fields}, MAX_FIELD_CHARS)
 
         # Browsers send an empty part when no file was chosen; ignore those.
         uploads = [f for f in files if f.filename]
@@ -73,7 +76,7 @@ def employer_intake(
 
     role_id = create_role(
         conn, title,
-        conditions={k: v.strip() for k, v in fields.items() if k not in ("title", "success_measures")},
+        conditions={**{k: v.strip() for k, v in fields.items() if k not in ("title", "success_measures")}, **extra},
         metrics={"success_measures": success_measures.strip(), "weights": parsed_weights})
     saved = []
     for (kind, ext, _, data), text in zip(loaded, texts):

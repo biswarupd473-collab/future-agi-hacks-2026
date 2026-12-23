@@ -116,11 +116,6 @@ label:has(> input[type="checkbox"]) { font-weight: 500; }
 input[type="file"] { margin-top: 0.4rem; font: inherit; }
 input[readonly] { background: #f3f1e8; }
 
-/* quality weights on the intake form */
-.weight { display: flex; align-items: center; gap: 0.8rem; padding: 0.35rem 0; border-bottom: 1px dashed var(--line); }
-.weight span { flex: 1; font-weight: 500; color: var(--ink); }
-.weight input { width: 5.5rem; margin: 0; text-align: center; }
-
 /* ---------- buttons ---------- */
 button {
   font: inherit;
@@ -265,3 +260,33 @@ table .flag { font-size: 0.82rem; padding: 0.4rem 0.7rem; margin: 0 0 0.4rem; }
 
 /* the dashboard table needs more room */
 main.wide { max-width: 1180px; }
+
+/* ---------- intake page: full-width form made of bordered boxes, 3 per row ---------- */
+main.full { max-width: none; padding-left: 2.5rem; padding-right: 2.5rem; }
+.box-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; margin: 0.8rem 0; }
+.box {
+  display: flex; flex-direction: column; gap: 0.35rem;
+  margin: 0; padding: 1rem 1.25rem;
+  background: var(--card); border: 2px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.box:focus-within { border-color: var(--gold-dark); }
+.box input[type="text"], .box input[type="number"], .box textarea { margin-top: 0; }
+.box textarea { flex: 1; }
+.box-title { font-weight: 600; color: var(--ink); }
+.weight-row { display: flex; align-items: center; gap: 0.6rem; }
+.weight-row input { width: 6rem; text-align: center; }
+/* the +10 and + buttons */
+.plus10 { margin: 0; padding: 0.35rem 0.9rem; background: var(--ink); color: #fff; box-shadow: 0 2px 0 #000; }
+.plus10:hover:not(:disabled) { background: var(--ink-soft); box-shadow: 0 3px 0 #000; }
+.add-attr { width: 2.6rem; height: 2.6rem; padding: 0; font-size: 1.6rem; line-height: 1; border-radius: 50%; }
+.custom-box { position: relative; padding-right: 3rem; }
+.remove-attr {
+  position: absolute; top: 0.6rem; right: 0.6rem; width: 1.9rem; height: 1.9rem; margin: 0; padding: 0;
+  line-height: 1; font-size: 1.2rem; background: #fff; color: var(--bad); border: 1.5px solid var(--bad); box-shadow: none;
+}
+.remove-attr:hover:not(:disabled) { background: #fdecea; box-shadow: none; }
+@media (max-width: 1000px) { .box-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 640px) {
+  .box-grid { grid-template-columns: 1fr; }
+  main.full { padding-left: 1rem; padding-right: 1rem; }
+}

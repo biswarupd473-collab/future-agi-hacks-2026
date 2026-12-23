@@ -1,5 +1,5 @@
 <!-- intake.html
-     Employer intake form: job details, pictures/PDFs/text files, and quality weights.
+     Employer intake form: job details, pictures/PDFs/text files, quality weights and custom attributes.
      It exists so the employer can start a role; it calls POST /employer/intake. -->
 <!DOCTYPE html>
 <html lang="en">
@@ -12,32 +12,36 @@
 </head>
 <body>
 <header class="topbar"><div class="topbar-inner"><a class="brand" href="/app/index.html">AI Hiring Agent</a><span class="topbar-tag">Evidence first. A person decides.</span></div></header>
-<main class="page narrow">
+<main class="page full">
   <h1>Employer intake</h1>
   <p>Upload pictures of your job notes (employer pictures only, never candidate photos).</p>
-
   <form id="intake-form">
-    <label>Job title <input type="text" name="title"></label>
-    <label>Work description <textarea name="work_description" rows="3"></textarea></label>
-    <label>Hours <input type="text" name="hours"></label>
-    <label>Location / remote <input type="text" name="location"></label>
-    <label>Pay range <input type="text" name="pay_range"></label>
-    <label>Must-haves <textarea name="must_haves" rows="2"></textarea></label>
-    <label>Deal-breakers <textarea name="deal_breakers" rows="2"></textarea></label>
-    <label>Start date <input type="text" name="start_date"></label>
-    <label>What does success look like? <textarea name="success_measures" rows="2"></textarea></label>
-
-    <h3>How important is each quality? (0 to 100)</h3>
-    <div id="weights"></div>
-
-    <label>Pictures, PDFs or .txt files
+    <h2>Job details</h2>
+    <div class="box-grid">
+      <label class="box">Job title <input type="text" name="title"></label>
+      <label class="box">Hours <input type="text" name="hours"></label>
+      <label class="box">Location / remote <input type="text" name="location"></label>
+      <label class="box">Pay range <input type="text" name="pay_range"></label>
+      <label class="box">Start date <input type="text" name="start_date"></label>
+      <label class="box">Work description <textarea name="work_description" rows="3"></textarea></label>
+      <label class="box">Must-haves <textarea name="must_haves" rows="3"></textarea></label>
+      <label class="box">Deal-breakers <textarea name="deal_breakers" rows="3"></textarea></label>
+      <label class="box">What does success look like? <textarea name="success_measures" rows="3"></textarea></label>
+    </div>
+    <h2>How important is each quality? (0 to 100)</h2>
+    <p class="hint">Type a number, or press +10 to raise it by 10 (the top is 100).</p>
+    <div id="weights" class="box-grid"></div>
+    <h2>Your own attributes</h2>
+    <p class="hint">Press + to add a detail the form does not ask about, for example "Dress code". It is sent with the job details.</p>
+    <div id="custom-list" class="box-grid"></div>
+    <p><button type="button" id="add-attr" class="add-attr" title="Add an attribute" aria-label="Add an attribute">+</button></p>
+    <h2>Files</h2>
+    <label class="box">Pictures, PDFs or .txt files
       <input type="file" name="files" multiple accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,.txt">
     </label>
     <p><button type="submit">Send</button></p>
   </form>
-
   <div id="result" hidden></div>
-
 </main>
 <script src="/app/common.js"></script>
 <script>
@@ -48,26 +52,56 @@
     mindset: "Mentality and attitude", multitasking: "Handles many problems",
     calm: "Calm under hard work"
   };
-
+  const MAX_CUSTOM = 10;  // same limit as MAX_CUSTOM_FIELDS in backend/intake.py
   const weightsBox = document.getElementById("weights");
   for (const [key, label] of Object.entries(QUALITIES)) {
-    const row = document.createElement("div");
-    row.className = "weight";
-    row.innerHTML = `<span></span><input type="number" min="0" max="100" data-key="${key}">`;
-    row.querySelector("span").textContent = label;
-    weightsBox.appendChild(row);
+    // One box per quality: its name, the number field, and a +10 button.
+    const box = h("div", null, "box weight-box");
+    const input = h("input");
+    input.type = "number";
+    input.min = "0";
+    input.max = "100";
+    input.dataset.key = key;
+    const plus = h("button", "+10", "plus10");
+    plus.type = "button";
+    plus.setAttribute("aria-label", "Add 10 to " + label);
+    // An empty field counts as 0. The total is capped at 100, the most the server accepts.
+    plus.addEventListener("click", () => { input.value = Math.min(100, (Number(input.value) || 0) + 10); });
+    box.append(h("span", label, "box-title"), h("div", null, "weight-row"));
+    box.querySelector(".weight-row").append(input, plus);
+    weightsBox.appendChild(box);
   }
-
+  // Custom attributes: each "+" press adds a box with a name, a value and a remove button.
+  const customList = document.getElementById("custom-list");
+  const addButton = document.getElementById("add-attr");
+  function updateAddButton() { addButton.disabled = customList.children.length >= MAX_CUSTOM; }
+  addButton.addEventListener("click", () => {
+    const box = h("div", null, "box custom-box");
+    const name = h("input", null, "custom-name");
+    name.type = "text";
+    name.placeholder = "Attribute name";
+    name.setAttribute("aria-label", "Attribute name");
+    const value = h("textarea", null, "custom-value");
+    value.rows = 3;
+    value.placeholder = "Details";
+    value.setAttribute("aria-label", "Attribute details");
+    const remove = h("button", "\u00d7", "remove-attr");
+    remove.type = "button";
+    remove.setAttribute("aria-label", "Remove this attribute");
+    remove.addEventListener("click", () => { box.remove(); updateAddButton(); });
+    box.append(name, value, remove);
+    customList.appendChild(box);
+    updateAddButton();
+    name.focus();
+  });
   const form = document.getElementById("intake-form");
   const result = document.getElementById("result");
-
   // Show text safely (textContent, never innerHTML, because extracted text is untrusted).
   function show(text, isError) {
     result.hidden = false;
     result.className = isError ? "error" : "";
     result.textContent = text;
   }
-
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const data = new FormData(form);
@@ -77,7 +111,12 @@
       if (input.value !== "") weights[input.dataset.key] = Number(input.value);
     });
     data.append("weights", JSON.stringify(weights));
-
+    // Custom attributes travel as one JSON list; the server skips empty rows.
+    const custom = Array.from(customList.children).map((box) => ({
+      name: box.querySelector(".custom-name").value,
+      value: box.querySelector(".custom-value").value,
+    }));
+    data.append("custom_fields", JSON.stringify(custom));
     show("Sending... reading pictures can take a few seconds.", false);
     try {
       const response = await employerFetch("/employer/intake", { method: "POST", body: data });

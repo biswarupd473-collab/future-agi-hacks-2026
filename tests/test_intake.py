@@ -231,3 +231,44 @@ def test_prompt_injection_text_is_stored_as_plain_data(client, conn):
     body = post(client, files=[("files", ("n.txt", note, "text/plain"))]).json()
     assert body["files"][0]["extracted_text"] == note.decode()
     assert len(list_rows(conn, "roles")) == 1
+
+
+# ---- Custom attributes (extra job details added with the "+" button on the intake page) ----
+RESERVED = {"title", "hours"}
+
+
+def test_parse_custom_fields_accepts_valid_empty_and_blank_rows():
+    assert intake.parse_custom_fields("", RESERVED, 100) == {}
+    raw = json.dumps([{"name": "  Dress   code ", "value": " Smart casual "}, {"name": "", "value": ""},
+                      {"name": "Perks", "value": ""}])
+    # Whitespace is tidied, an empty row is skipped, and a name with no value is dropped.
+    assert intake.parse_custom_fields(raw, RESERVED, 100) == {"Dress code": "Smart casual"}
+
+
+@pytest.mark.parametrize("raw", [
+    "not json", '{"name": "x"}', '["text"]', '[{"name": 5, "value": "x"}]',
+    '[{"name": "", "value": "orphan value"}]',
+    '[{"name": "Hours", "value": "x"}]',                                  # clashes with a standard field
+    '[{"name": "A", "value": "x"}, {"name": "a", "value": "y"}]',         # duplicate name
+    json.dumps([{"name": "n" * 61, "value": "x"}]),                       # name too long
+    json.dumps([{"name": "A", "value": "v" * 101}]),                      # value too long
+    json.dumps([{"name": f"n{i}", "value": "x"} for i in range(11)]),     # too many rows
+])
+def test_parse_custom_fields_rejects_bad_input(raw):
+    with pytest.raises(intake.IntakeError):
+        intake.parse_custom_fields(raw, RESERVED, 100)
+
+
+def test_intake_saves_custom_attributes_with_the_conditions(client, conn):
+    custom = json.dumps([{"name": "Dress code", "value": "Smart casual"}])
+    body = post(client, form={**GOOD_FORM, "custom_fields": custom}).json()
+    assert body["status"] == "ok"
+    conditions = json.loads(list_rows(conn, "roles")[0]["conditions_json"])
+    assert conditions["Dress code"] == "Smart casual" and conditions["hours"] == "10/week"
+
+
+def test_intake_refuses_bad_custom_attributes_and_saves_nothing(client, conn):
+    custom = json.dumps([{"name": "hours", "value": "clash"}])
+    response = post(client, form={**GOOD_FORM, "custom_fields": custom})
+    assert response.status_code == 400
+    assert list_rows(conn, "roles") == []
