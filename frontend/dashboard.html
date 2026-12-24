@@ -28,12 +28,15 @@
   const roleId = new URLSearchParams(location.search).get("role");
   const statusBox = document.getElementById("status");
 
-  async function decide(candidateId, decision) {
+  async function decide(candidateId, decision, needsReason) {
     const who = localStorage.getItem("decider") || prompt("Your name (saved with the decision):") || "employer";
     localStorage.setItem("decider", who);
+    // A candidate in the review queue needs a written reason before the decision is saved.
+    let reason = "";
+    if (needsReason) { reason = prompt("This candidate is in the review queue. Why are you making this decision?") || ""; if (!reason.trim()) return; }
     try {
       await employerJson(`/decision/${candidateId}`, { method: "POST",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision, by_human: who }) });
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision, by_human: who, reason }) });
       load();
     } catch (error) { statusBox.className = "error"; statusBox.textContent = error.message; }
   }
@@ -49,6 +52,8 @@
       link.href = `/app/candidate.html?role=${roleId}&candidate=${c.candidate_id}`;
       name.appendChild(link);
       if (c.status !== "scored") name.appendChild(h("div", "status: " + c.status, "hint"));
+      if (c.review_open) name.appendChild(h("div", "needs human review", "flag"));
+      if (c.message_pending) name.appendChild(h("div", "decided, but no approved message yet: this candidate may be waiting", "flag"));
       tr.appendChild(name);
       tr.appendChild(h("td", c.final_percent === null ? "INSUFFICIENT EVIDENCE" : c.final_percent));
       tr.appendChild(h("td", Math.round(c.coverage * 100) + "%"));
@@ -60,7 +65,7 @@
       if (c.decision) decision.appendChild(h("div", c.decision.replace("_", " "), "decision"));
       [["shortlist", "Shortlist"], ["ask_more", "Ask more"], ["reject", "Reject"]].forEach(([value, label]) => {
         const button = h("button", label, "btn-" + value);
-        button.onclick = () => decide(c.candidate_id, value);
+        button.onclick = () => decide(c.candidate_id, value, c.review_open);
         decision.appendChild(button);
       });
       tr.appendChild(decision);

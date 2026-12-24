@@ -29,6 +29,11 @@
     <div id="qualities"></div>
     <h2>Please ask about this</h2>
     <div id="flags"></div>
+    <div id="verification" hidden>
+      <h2>Public GitHub check (for you only, never used for scoring)</h2>
+      <p class="hint">"Verified" means a public repository supports the claim. "Unverified" only means it was not seen there. "Claimed" means GitHub was not read. None of this changes a score.</p>
+      <div id="verification-body"></div>
+    </div>
     <h2>Message to the candidate (you approve before anything is shared)</h2>
     <p>
       <select id="kind">
@@ -62,7 +67,9 @@
     return { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined };
   }
 
-  function render(d) {
+  let reportData = null;   // the last loaded report, so the decision buttons know if a review reason is needed
+function render(d) {
+  reportData = d;
     document.getElementById("title").textContent = d.label;
     document.getElementById("summary").textContent = d.final === null
       ? "INSUFFICIENT EVIDENCE for a final score. Status: " + d.status
@@ -101,14 +108,40 @@
     statusBox.textContent = "";
   }
 
-  async function load() {
-    try { render(await employerJson(`/report/${roleId}/${candidateId}`)); } catch (e) { fail(e); }
+  // GitHub chips. A 404 means the feature is switched off, so the section simply stays hidden.
+async function loadVerification() {
+  try {
+    const data = await employerJson(`/report/${roleId}/${candidateId}/verification`);
+    const box = document.getElementById("verification-body");
+    box.replaceChildren();
+    if (!data.github_url) { box.appendChild(h("p", "No GitHub link was given.", "note")); }
+    else if (!data.result) { box.appendChild(h("p", "Not checked yet: " + data.github_url, "note")); }
+    else {
+      const r = data.result;
+      box.appendChild(h("p", "Profile: " + data.github_url + " (status: " + r.status.replace("_", " ") + ")", "note"));
+      if (r.summary) box.appendChild(h("p", "Languages: " + Object.entries(r.summary.languages).map(([k, v]) => k + " (" + v + ")").join(", ") +
+        ". Commits in the last 90 days (top " + r.summary.repos_checked + " repos): " + r.summary.recent_commits +
+        ". Repos with tests: " + r.summary.repos_with_tests + ". Repos with a README: " + r.summary.repos_with_readme + "."));
+      r.claims.forEach((c) => {
+        const chip = h("span", c.skill + ": " + c.label, "chip chip-" + c.label);
+        chip.title = c.evidence + " Resume: \"" + c.quote + "\"";
+        box.appendChild(chip);
+      });
+    }
+    document.getElementById("verification").hidden = false;
+  } catch (e) { document.getElementById("verification").hidden = true; }
+}
+async function load() {
+    try { render(await employerJson(`/report/${roleId}/${candidateId}`)); loadVerification(); } catch (e) { fail(e); }
   }
 
   document.querySelectorAll("button[data-d]").forEach((b) => b.onclick = async () => {
     const who = localStorage.getItem("decider") || prompt("Your name (saved with the decision):") || "employer";
     localStorage.setItem("decider", who);
-    try { await employerJson(`/decision/${candidateId}`, json("POST", { decision: b.dataset.d, by_human: who })); load(); } catch (e) { fail(e); }
+    // A candidate in the review queue needs a written reason before the decision is saved.
+    let reason = "";
+    if (reportData && reportData.review) { reason = prompt("This candidate is in the review queue. Why are you making this decision?") || ""; if (!reason.trim()) return; }
+    try { await employerJson(`/decision/${candidateId}`, json("POST", { decision: b.dataset.d, by_human: who, reason })); load(); } catch (e) { fail(e); }
   });
   document.getElementById("rescore").onclick = async () => {
     try { await employerJson(`/report/${roleId}/${candidateId}/rescore`, json("POST")); statusBox.textContent = "Scoring again. Reload in a minute."; } catch (e) { fail(e); }

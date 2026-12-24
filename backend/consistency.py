@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from backend import audit
 from backend.interview import redacted_turns
 from backend.llm import call_llm_json, load_prompt
 from backend.textutil import quote_in
@@ -98,4 +99,9 @@ def run_consistency(conn: sqlite3.Connection, candidate_id: int) -> list[dict]:
         insert_row(conn, "flags", {
             "candidate_id": candidate_id, "type": flag["type"],
             "note": json.dumps({k: flag[k] for k in ("note", "source_a", "quote_a", "source_b", "quote_b")})})
+    # Only the number, the types and a hash of each flag go into the log, never the quotes.
+    audit.record(conn, actor="agent", action="consistency", role_id=candidate["role_id"], candidate_id=candidate_id,
+                 prompts=("consistency",), inputs={"resume": resume, "turns": [t["text"] for t in candidate_turns]},
+                 output={"flag_count": len(flags), "types": [f["type"] for f in flags],
+                         "flag_hashes": [audit.hash_value(f) for f in flags]})
     return flags

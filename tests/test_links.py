@@ -138,9 +138,12 @@ def test_valid_link_opens_intro_page(client, approved_role):
     assert response.status_code == 200 and "AI-assisted" in response.text
 
 
-def test_info_shows_only_the_title(client, approved_role):
+def test_info_shows_only_the_title_and_the_notice(client, approved_role):
     token = client.post(f"/employer/link/{approved_role}").json()["token"]
-    assert client.get(f"/interview/{token}/info").json() == {"title": "Club member", "minutes": 30}
+    data = client.get(f"/interview/{token}/info").json()
+    # No brief, scorecard or weights; only the title, time and the public AI-use notice.
+    assert set(data) == {"title", "minutes", "notice", "verification_enabled", "channel"}
+    assert data["title"] == "Club member" and data["minutes"] == 30
 
 
 def test_fake_token_is_refused_with_clear_message(client):

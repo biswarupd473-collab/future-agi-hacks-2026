@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from backend import memory, scorecard
+from backend import adaptive, audit, consent, memory, scorecard, verify_github
 from backend.links import LinkError, consume_use
 from backend.llm import LLMError, call_llm, call_llm_json, load_prompt
 from backend.qualities import CANDIDATE_QUALITIES, STATE_QUALITIES
@@ -118,21 +118,36 @@ def minutes_left(candidate: dict, now: datetime | None = None) -> int:
 
 # ---------- starting and resuming ----------
 
+def role_channel(conn: sqlite3.Connection, role_id: int) -> str:
+    """The role's channel: "voice" (dictation and read-aloud offered in the browser) or "text" (default)."""
+    role = get_row(conn, "roles", role_id)
+    return role["channel"] if role and role["channel"] == "voice" else "text"
 def start_interview(conn: sqlite3.Connection, link: dict, agree: bool, display_name: str = "",
-                    contact: str = "", resume_text: str = "") -> tuple[str, dict]:
+                    contact: str = "", resume_text: str = "", notice_version: str = "",
+                    github_url: str = "") -> tuple[str, dict]:
     """Create a candidate after consent and ask the first question.
 
-    Input: the checked link row, whether they agreed, optional name, contact and pasted resume.
+    Input: the checked link row, whether they agreed, optional name, contact and pasted resume,
+        notice_version, the notice version the page showed (empty means the current one), and an optional
+        github_url (used only when ENABLE_VERIFICATION is on).
     Output: (session_key, view). The session key is shown once; only its hash is stored.
     Errors: InterviewError("consent") if not agreed, InterviewError("bad_input") for over-long text,
         LinkError if the last use of the link was taken by someone else.
+    The notice version and the time of consent are stored with the candidate.
     """
     if agree is not True:
         raise InterviewError("consent", "Please tick the box to agree before starting.")
+    github_on = verify_github.enabled()
+    voice_on = role_channel(conn, link["role_id"]) == "voice"
+    if notice_version and notice_version != consent.version(github_on, voice_on):
+        raise InterviewError("bad_input", "The privacy notice was updated. Please reload the page and read it again.")
     if len(resume_text) > MAX_RESUME_CHARS:
         raise InterviewError("bad_input", f"Your background text is too long (limit {MAX_RESUME_CHARS} characters).")
     if max(len(display_name), len(contact)) > 200:
         raise InterviewError("bad_input", "Name and contact must be under 200 characters.")
+    github_url = (github_url or "").strip() if github_on else ""
+    if github_url and verify_github.parse_username(github_url) is None:
+        raise InterviewError("bad_input", "That does not look like a GitHub profile link, for example https://github.com/yourname.")
     plan = scorecard.load_plan(conn, link["role_id"])
     if plan is None or not plan["approved"] or plan["scorecard"] is None:
         raise LinkError("not_approved", "This interview is not open right now. Please ask the employer.")
@@ -143,7 +158,9 @@ def start_interview(conn: sqlite3.Connection, link: dict, agree: bool, display_n
     now = _now().isoformat()
     candidate_id = insert_row(conn, "candidates", {
         "role_id": link["role_id"], "consent": 1, "status": "in_progress", "session_hash": hash_key(session_key),
-        "started_at": now, "display_name": display_name.strip() or None, "contact": contact.strip() or None})
+        "consent_version": consent.version(github_on, voice_on), "consent_at": now, "started_at": now,
+        "github_url": github_url or None,
+        "display_name": display_name.strip() or None, "contact": contact.strip() or None})
     save_candidate_text(conn, candidate_id, resume_text,
                         known_names=[display_name] if display_name.strip() else None)
     first_state = INTERVIEW_STATES[0]
@@ -178,6 +195,7 @@ def view(conn: sqlite3.Connection, candidate_id: int, message: str = "") -> dict
         "question": None if done else (last_agent["text"] if last_agent else None),
         "message": message or (CLOSING_MESSAGE if done else ""),
         "minutes_left": 0 if done else minutes_left(candidate),
+        "channel": role_channel(conn, candidate["role_id"]),
         "transcript": [{"speaker": t["speaker"], "text": t["text"]} for t in turns],
     }
 
@@ -262,6 +280,24 @@ def _finish(conn: sqlite3.Connection, candidate_id: int, progress: dict) -> dict
     return view(conn, candidate_id)
 
 
+def _adaptive_followup(conn: sqlite3.Connection, candidate: dict, progress: dict, quality: str) -> str | None:
+    """With ENABLE_ADAPTIVE, take the follow-up from the question bank (easier or harder, by the last quotes).
+    Output: the question text, or None when the flag is off or the bank has nothing unused (the normal follow-up is used).
+    The choice is written to the audit log by id and level only.
+    """
+    if not adaptive.enabled():
+        return None
+    asked = progress.setdefault("asked_followups", [])
+    picked = adaptive.pick_followup(quality, progress.get("last_strengths", []), asked)
+    if picked is None:
+        return None
+    asked.append(picked["id"])
+    audit.record(conn, actor="agent", action="followup_selected", role_id=candidate["role_id"],
+                 candidate_id=candidate["id"], output={"bank_id": picked["id"], "level": picked["level"],
+                                                       "quality": quality})
+    return picked["text"]
+
+
 def _advance(conn: sqlite3.Connection, candidate: dict, progress: dict, plan: dict,
              last_answer: str, now: datetime, allow_followup: bool = True) -> dict:
     """Decide the next step: time up, follow-up, next planned question, next stage, or the end.
@@ -280,7 +316,8 @@ def _advance(conn: sqlite3.Connection, candidate: dict, progress: dict, plan: di
         thin = thin_qualities(conn, cid, state)
         if thin:
             progress["followups"] += 1
-            _ask(conn, cid, progress, state, make_followup(conn, candidate, thin, last_answer))
+            _ask(conn, cid, progress, state,
+                 _adaptive_followup(conn, candidate, progress, thin[0]) or make_followup(conn, candidate, thin, last_answer))
             return view(conn, cid)
 
     if not on_last_question:
@@ -360,6 +397,7 @@ def handle_answer(conn: sqlite3.Connection, candidate_id: int, answer: str = "",
     for item in found:
         insert_row(conn, "evidence", {"candidate_id": candidate_id, "turn_no": turn["turn_no"], **item})
     progress.pop("unprocessed_turn_no", None)
+    progress["last_strengths"] = [item["strength"] for item in found]  # decides how deep an adaptive follow-up goes
     _update_summary(conn, candidate, progress)
     return _advance(conn, candidate, progress, plan, redacted_answer, now)
 

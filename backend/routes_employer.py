@@ -11,11 +11,12 @@ from backend import intake, links, scorecard
 from backend.deps import get_db, require_employer
 from backend.links import LinkError, create_link
 from backend.llm import LLMError
-from db.database import create_role, insert_row
+from db.database import create_role, insert_row, update_row
 
 router = APIRouter(prefix="/employer", tags=["employer"], dependencies=[Depends(require_employer)])
 
 MAX_FIELD_CHARS = 5000
+CHANNELS = ("text", "voice")
 
 
 @router.post("/intake")
@@ -31,13 +32,15 @@ def employer_intake(
     success_measures: str = Form(""),
     weights: str = Form(""),
     custom_fields: str = Form(""),
+    channel: str = Form("text"),
     files: list[UploadFile] = File(default=[]),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> dict:
     """Take the employer's job details, pictures and metrics, and save them as a new role.
 
     Input (multipart form): job fields, weights as JSON ({"skill": 30, ...}), optional custom_fields as JSON
-        ([{"name": "Dress code", "value": "Smart casual"}]; saved with the job conditions), and files.
+        ([{"name": "Dress code", "value": "Smart casual"}]; saved with the job conditions), channel ("text" or
+        "voice": "voice" turns on dictation and read-aloud in the candidate's browser), and files.
     Output: {"status": "needs_info", "questions": [...]} if something important is missing
         (nothing is saved), else {"status": "ok", "role_id": n, "files": [...]}.
     Errors: HTTP 400 with a readable message for bad files, weights or over-long fields.
@@ -49,6 +52,8 @@ def employer_intake(
         "success_measures": success_measures,
     }
     try:
+        if channel not in CHANNELS:
+            raise intake.IntakeError("channel must be \"text\" or \"voice\".")
         for name, value in fields.items():
             if len(value) > MAX_FIELD_CHARS:
                 raise intake.IntakeError(f"'{name}' is too long (limit {MAX_FIELD_CHARS} characters).")
@@ -78,6 +83,7 @@ def employer_intake(
         conn, title,
         conditions={**{k: v.strip() for k, v in fields.items() if k not in ("title", "success_measures")}, **extra},
         metrics={"success_measures": success_measures.strip(), "weights": parsed_weights})
+    update_row(conn, "roles", role_id, {"channel": channel})
     saved = []
     for (kind, ext, _, data), text in zip(loaded, texts):
         path = intake.save_upload(role_id, ext, data)

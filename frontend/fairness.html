@@ -1,0 +1,85 @@
+<!-- fairness.html
+     Employer page with aggregate score statistics per quality (average, coverage, pass rate) and drift notes.
+     Open as fairness.html?role=<id>. Nothing is shown below 5 candidates and no demographic data is collected.
+     It exists so an employer can spot a quality whose questions or scoring behave oddly, without profiling anyone. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fairness report - AI Hiring Agent</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23101a33%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%277%27 fill=%27%23f2b134%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app/style.css">
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="/app/index.html">AI Hiring Agent</a><span class="topbar-tag">Evidence first. A person decides.</span></div></header>
+<main class="page wide">
+  <h1 id="title">Fairness report</h1>
+  <p id="status" class="note">Loading...</p>
+  <p class="hint">Numbers are averages over scored candidates of this role. No demographic data is collected, so this report cannot compare
+    groups of people. It only shows whether a quality's questions and scoring behave in a steady way. Nothing is shown for fewer than 5 candidates.</p>
+  <div id="content" hidden>
+    <p id="overall"></p>
+    <h2>Per quality</h2>
+    <table>
+      <thead><tr><th>Quality</th><th>Scored</th><th>Average (0-5)</th><th>Coverage</th><th>Pass rate</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <h2>Drift notes</h2>
+    <div id="drift"></div>
+    <p><button id="snapshot">Save a snapshot now</button> <span id="snapshot-status" class="note"></span></p>
+    <p id="last" class="hint"></p>
+  </div>
+</main>
+<script src="/app/common.js"></script>
+<script>
+  const roleId = new URLSearchParams(location.search).get("role");
+  const statusBox = document.getElementById("status");
+  const percent = (value) => Math.round(value * 100) + "%";
+  function render(data) {
+    document.getElementById("content").hidden = !data.enough;
+    if (!data.enough) {
+      statusBox.className = "note";
+      statusBox.textContent = "Only " + data.n + " scored candidate(s) so far. Statistics appear from " + data.min + " candidates.";
+      return;
+    }
+    statusBox.textContent = "";
+    document.getElementById("overall").textContent = data.overall
+      ? "Final score: average " + data.overall.average + " out of 5, pass rate " + percent(data.overall.pass_rate) + " (a pass is " + data.pass_score + " or more), " + data.overall.n_scored + " candidates."
+      : "Not enough final scores yet.";
+    const rows = document.getElementById("rows");
+    rows.replaceChildren();
+    data.qualities.forEach((q) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(h("td", q.name));
+      tr.appendChild(h("td", q.n_scored));
+      if (q.shown) {
+        tr.appendChild(h("td", q.average)); tr.appendChild(h("td", percent(q.coverage))); tr.appendChild(h("td", percent(q.pass_rate)));
+      } else {
+        const hidden = h("td", "Hidden: fewer than " + data.min + " scores"); hidden.colSpan = 3; tr.appendChild(hidden);
+      }
+      rows.appendChild(tr);
+    });
+    const drift = document.getElementById("drift");
+    drift.replaceChildren(...(data.drift.length ? data.drift.map((d) => h("div", d.note, "flag")) : [h("p", "No drift found.", "note")]));
+    document.getElementById("last").textContent = data.last_snapshot
+      ? "Last snapshot: " + data.last_snapshot.created_at + " (" + data.last_snapshot.n + " candidates)." : "No snapshot saved yet.";
+  }
+  async function load() {
+    if (!roleId) { statusBox.className = "error"; statusBox.textContent = "Open as fairness.html?role=<id>."; return; }
+    try { render(await employerJson(`/report/${roleId}/fairness`)); }
+    catch (error) { statusBox.className = "error"; statusBox.textContent = error.message; }
+  }
+  document.getElementById("snapshot").addEventListener("click", async () => {
+    const out = document.getElementById("snapshot-status");
+    try {
+      await employerJson(`/report/${roleId}/fairness/snapshot`, { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ by_human: localStorage.getItem("decider") || "employer" }) });
+      out.textContent = "Saved.";
+      load();
+    } catch (error) { out.className = "error"; out.textContent = error.message; }
+  });
+  load();
+</script>
+</body>
+</html>

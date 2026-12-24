@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
-from backend import interview
+from backend import audit, consent, interview, verify_github
 from backend.deps import get_db, open_db
 from backend.links import LinkError, check_link
 from db.database import delete_row, get_row
@@ -48,9 +48,9 @@ def open_interview(token: str, conn: sqlite3.Connection = Depends(get_db)):
 
 @router.get("/{token}/info")
 def interview_info(token: str, conn: sqlite3.Connection = Depends(get_db)):
-    """Give the page the facts it shows: the job title and how long the interview takes.
+    """Give the page the facts it shows: the job title, how long the interview takes, and the AI-use notice.
 
-    Output: {"title": "...", "minutes": 30}, or {"detail": message} with the same status codes as above.
+    Output: {"title": "...", "minutes": 30, "notice": {"version", "points"}}, or {"detail": message} with the same status codes as above.
     Only the title is shared; the brief, scorecard and weights stay private to the employer.
     """
     try:
@@ -58,7 +58,10 @@ def interview_info(token: str, conn: sqlite3.Connection = Depends(get_db)):
     except LinkError as error:
         return JSONResponse({"detail": str(error)}, status_code=STATUS_BY_KIND[error.kind])
     role = get_row(conn, "roles", link["role_id"])
-    return {"title": role["title"], "minutes": 30}
+    github = verify_github.enabled()
+    channel = interview.role_channel(conn, link["role_id"])
+    return {"title": role["title"], "minutes": 30, "channel": channel, "verification_enabled": github,
+            "notice": consent.get_notice(github, channel == "voice")}
 
 
 # ---- Taking the interview (Prompt 7) ----
@@ -69,6 +72,8 @@ class ConsentBody(BaseModel):
     display_name: str = ""
     contact: str = ""
     resume_text: str = ""
+    notice_version: str = ""
+    github_url: str = ""
 
 
 class AnswerBody(BaseModel):
@@ -113,6 +118,13 @@ def _score_in_background(candidate_id: int) -> None:
         conn.close()
 
 
+def _verify_in_background(candidate_id: int) -> None:
+    """Read the candidate's public GitHub profile after the interview (own DB connection). Never affects scoring."""
+    conn = open_db()
+    try:
+        verify_github.verify_candidate(conn, candidate_id)
+    finally:
+        conn.close()
 @router.post("/{token}/consent")
 def give_consent(token: str, body: ConsentBody, conn: sqlite3.Connection = Depends(get_db)):
     """Candidate agrees and starts. Output: {session_key, ...first view}. Keep the session key to resume."""
@@ -121,7 +133,8 @@ def give_consent(token: str, body: ConsentBody, conn: sqlite3.Connection = Depen
         return link
     try:
         session_key, first = interview.start_interview(
-            conn, link, body.agree, body.display_name, body.contact, body.resume_text)
+            conn, link, body.agree, body.display_name, body.contact, body.resume_text, body.notice_version,
+            body.github_url)
     except LinkError as error:
         return JSONResponse({"detail": str(error)}, status_code=STATUS_BY_KIND[error.kind])
     except interview.InterviewError as error:
@@ -143,6 +156,8 @@ def send_answer(token: str, body: AnswerBody, background: BackgroundTasks,
         return _interview_error(error)
     if result["done"]:
         background.add_task(_score_in_background, candidate["id"])
+        if verify_github.enabled() and candidate["github_url"]:
+            background.add_task(_verify_in_background, candidate["id"])
     return result
 
 
@@ -170,4 +185,6 @@ def delete_my_data(token: str, body: SessionBody, conn: sqlite3.Connection = Dep
     except interview.InterviewError as error:
         return _interview_error(error)
     delete_row(conn, "candidates", candidate["id"])
+    audit.record(conn, actor="human", actor_label="candidate", action="data_deleted", role_id=candidate["role_id"],
+                 candidate_id=candidate["id"], output={"deleted": True})
     return {"deleted": True}

@@ -4,16 +4,28 @@
 # It exists so replies are fast and respectful, and a human stays in control of every word shared.
 
 import json
+import os
 import re
 import sqlite3
+from pathlib import Path
 
-from backend import scorecard
+from backend import audit, scorecard
 from backend.llm import LLMError, call_llm, load_prompt
 from backend.qualities import CANDIDATE_QUALITIES, QUALITIES
 from backend.tracing import traced_step
 from db.database import get_row, insert_row, list_rows, update_row
 
 KINDS = ("thank_you", "shortlist", "not_selected", "schedule")
+# These two kinds use fixed text from templates/ and need no LLM, so the wording is always kind and checked.
+TEMPLATE_KINDS = ("shortlist", "not_selected")
+TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
+DEFAULT_TIMELINE_DAYS = 7
+STRENGTHS_HEADING = "\nWhat stood out to us in your answers:\n"
+GAPS_HEADING = ("\nWhere this interview gave us less to go on (this is about the evidence we saw, "
+                "not a judgment of you as a person):\n")
+# Which approved message answers which decision, so nobody is left waiting without a reply.
+ANSWERS_DECISION = {"shortlist": ("shortlist", "schedule"), "reject": ("not_selected",),
+                    "ask_more": ("schedule", "thank_you")}
 MAX_BODY_CHARS = 1500
 MAX_DETAILS_CHARS = 500
 
@@ -44,6 +56,9 @@ class MessageError(Exception):
         self.kind = kind
 
 
+def _short(quality: str) -> str:
+    """The quality name without its explanation in brackets, for example "Clear communication"."""
+    return QUALITIES[quality].split(" (")[0]
 def _strengths_and_gaps(conn: sqlite3.Connection, candidate_id: int) -> tuple[list[str], list[str]]:
     """Real quotes from the candidate's best qualities, and the qualities that lacked evidence."""
     scores = list_rows(conn, "scores", candidate_id=candidate_id)
@@ -52,10 +67,10 @@ def _strengths_and_gaps(conn: sqlite3.Connection, candidate_id: int) -> tuple[li
     for score in sorted((s for s in scores if s["score"] is not None), key=lambda s: -s["score"])[:2]:
         for evidence_id in json.loads(score["evidence_ids"] or "[]")[:1]:
             if evidence_id in ledger:
-                strengths.append(f"{QUALITIES[score['quality']]}: \"{ledger[evidence_id]['quote']}\"")
+                strengths.append(f"{_short(score['quality'])}: \"{ledger[evidence_id]['quote']}\"")
     for score in scores:
         if score["quality"] in CANDIDATE_QUALITIES and (score["score"] is None or score["score"] <= 2):
-            gaps.append(QUALITIES[score["quality"]])
+            gaps.append(_short(score["quality"]))
     return strengths, gaps[:3]
 
 
@@ -63,6 +78,56 @@ def _check_body(body: str) -> bool:
     """True if the text is usable: not empty, not too long, no scores or ranks, no protected topics."""
     return bool(body.strip()) and len(body) <= MAX_BODY_CHARS and not LEAKS.search(body) \
         and not scorecard.BANNED_TERMS.search(body)
+
+
+def timeline_days() -> int:
+    """Days the employer promises to answer in, from RESPONSE_TIMELINE_DAYS (1 to 60). Invalid gives the default."""
+    try:
+        days = int(os.environ.get("RESPONSE_TIMELINE_DAYS", DEFAULT_TIMELINE_DAYS))
+    except ValueError:
+        return DEFAULT_TIMELINE_DAYS
+    return days if 1 <= days <= 60 else DEFAULT_TIMELINE_DAYS
+
+
+def _timeline_line(kind: str) -> str:
+    """The sentence that tells the candidate when to expect to hear back."""
+    days = timeline_days()
+    if kind == "shortlist":
+        return f"What happens next: we will contact you within {days} days to arrange the next step."
+    return (f"We aim to answer every candidate within {days} days of the interview, "
+            "so that nobody is left waiting without a reply.")
+
+
+def _bullets(heading: str, items: list[str]) -> str:
+    return heading + "".join(f"- {item}\n" for item in items) if items else ""
+
+
+def _fill(kind: str, name: str, role: str, strengths: list[str], gaps: list[str]) -> str:
+    """Fill templates/<kind>.txt. Plain replacement is used (not str.format) because quotes may contain braces."""
+    text = (TEMPLATES_DIR / f"{kind}.txt").read_text(encoding="utf-8-sig")
+    text = "\n".join(line for line in text.splitlines() if not line.startswith("#")).lstrip("\n")
+    values = {"{name}": name, "{role}": role, "{strengths}": _bullets(STRENGTHS_HEADING, strengths),
+              "{gaps}": _bullets(GAPS_HEADING, gaps), "{timeline}": _timeline_line(kind)}
+    for key, value in values.items():
+        text = text.replace(key, value)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def render_template(kind: str, name: str, role: str, strengths: list[str], gaps: list[str]) -> str:
+    """Build a shortlist or not_selected message from the fixed template and the scores' evidence.
+    Input: kind, candidate name, role title, strengths ("Quality: "quote""), gaps (quality names).
+    Output: the message text. Only scores and their evidence are used, never flags.
+    If the quotes make the text unsafe (for example the word "points" or a banned topic), the quotes are
+    dropped and only the quality names are kept. Gaps are only listed in a rejection.
+    """
+    use_gaps = gaps if kind == "not_selected" else []
+    body = _fill(kind, name, role, strengths, use_gaps)
+    if not _check_body(body):
+        names_only = [s.split(":")[0] for s in strengths]
+        body = _fill(kind, name, role, names_only, use_gaps)
+    if not _check_body(body):
+        body = _fill(kind, name, role, [], [])
+    return body
 
 
 def draft_message(conn: sqlite3.Connection, candidate_id: int, kind: str, details: str = "") -> dict:
@@ -88,6 +153,12 @@ def draft_message(conn: sqlite3.Connection, candidate_id: int, kind: str, detail
         raise MessageError("decision_needed", f"Record your '{needed}' decision first, then draft this message.")
 
     strengths, gaps = _strengths_and_gaps(conn, candidate_id)
+    name = (candidate["display_name"] or "").strip() or "there"
+    if kind in TEMPLATE_KINDS:
+        role_title = scorecard.load_plan(conn, candidate["role_id"])["title"]
+        body = render_template(kind, name, role_title, strengths, gaps)
+        message_id = insert_row(conn, "messages", {"candidate_id": candidate_id, "kind": kind, "body": body})
+        return get_row(conn, "messages", message_id)
     payload = {"kind": kind, "role": scorecard.load_plan(conn, candidate["role_id"])["title"],
                "strengths": strengths, "gaps": gaps, "details": details.strip()}
     try:
@@ -98,7 +169,6 @@ def draft_message(conn: sqlite3.Connection, candidate_id: int, kind: str, detail
     except LLMError:
         body = ""
     # The name is added by code, so the LLM never sees it.
-    name = (candidate["display_name"] or "").strip() or "there"
     body = body.replace("{name}", name) if _check_body(body) else \
         f"Hello {name},\n\n{FALLBACKS[kind]}\n\nBest wishes,\nthe hiring team"
     message_id = insert_row(conn, "messages", {"candidate_id": candidate_id, "kind": kind, "body": body})
@@ -119,7 +189,26 @@ def edit_message(conn: sqlite3.Connection, message_id: int, body: str) -> dict:
 
 def approve_message(conn: sqlite3.Connection, message_id: int) -> dict:
     """Mark a message approved by the employer (it can then be copied and sent by the employer)."""
-    if get_row(conn, "messages", message_id) is None:
+    message = get_row(conn, "messages", message_id)
+    if message is None:
         raise MessageError("not_found", "Message not found.")
     update_row(conn, "messages", message_id, {"status": "approved"})
+    candidate = get_row(conn, "candidates", message["candidate_id"])
+    audit.record(conn, actor="human", actor_label="employer", action="message_approved",
+                 role_id=candidate["role_id"] if candidate else None, candidate_id=message["candidate_id"],
+                 output={"message_id": message_id, "kind": message["kind"],
+                         "body_hash": audit.hash_value(message["body"])})
     return get_row(conn, "messages", message_id)
+
+
+def awaiting_message(conn: sqlite3.Connection, candidate_id: int) -> bool:
+    """True if the candidate has a decision but no approved message that answers it (so they may be left waiting).
+    Input: candidate id.
+    Output: False when there is no decision yet, or a matching approved message exists.
+    """
+    decisions = list_rows(conn, "decisions", candidate_id=candidate_id)
+    if not decisions:
+        return False
+    answering = ANSWERS_DECISION[decisions[-1]["decision"]]
+    return not any(m["status"] == "approved" and m["kind"] in answering
+                   for m in list_rows(conn, "messages", candidate_id=candidate_id))

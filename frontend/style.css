@@ -315,3 +315,12 @@ main.full { max-width: none; padding-left: 5rem; padding-right: 5rem; }
   .box-grid, .box-grid.four { grid-template-columns: 1fr; }
   main.full { padding-left: 1rem; padding-right: 1rem; }
 }
+/* Visible marker that an AI is involved (interview page). */
+.ai-badge { display: inline-block; background: var(--ink); color: var(--gold); font-weight: 700; font-size: 0.8rem;
+  letter-spacing: 0.08em; padding: 0.1rem 0.6rem; border-radius: 999px; vertical-align: middle; margin-left: 0.5rem; }
+
+/* Chips for the GitHub check on the candidate page. */
+.chip { display: inline-block; padding: 0.1rem 0.7rem; margin: 0.2rem 0.3rem 0.2rem 0; border-radius: 999px; font-size: 0.85rem; border: 1.5px solid var(--line); background: #fff; }
+.chip-verified { border-color: var(--good); color: var(--good); }
+.chip-claimed { border-color: var(--muted); color: var(--muted); }
+.chip-unverified { border-color: var(--gold-dark); color: var(--gold-dark); background: var(--warn-bg); }

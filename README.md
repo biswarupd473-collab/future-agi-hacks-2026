@@ -18,6 +18,8 @@ for each quality, and explains every score. **A person makes every final decisio
 4. **Interview.** The candidate gives consent, then a state machine asks the same questions of everyone
    (background, a job-like task, consistency, situations, a multitasking task). Weak answers get at most 2 follow-ups.
    Candidates can pause and resume, and can delete their data.
+   Before starting they see an AI badge and a notice (AI is used, what is recorded, how long it is kept, how to ask for a
+   human review, how to delete). The notice text and version live in `backend/consent.py`; each consent stores the version and time.
 5. **Evidence ledger.** After every answer the agent saves exact quotes (with turn numbers) for each quality.
 6. **Honesty flags.** Resume, task and interview answers are compared. A mismatch becomes a flag that quotes both sides
    and says "please ask about this". Flags never change a score and never accuse anyone.
@@ -27,6 +29,47 @@ for each quality, and explains every score. **A person makes every final decisio
 8. **Report and decision.** A ranked, name-hidden list; one page per candidate with scores, reasons, quotes, flags and the
    full transcript; buttons for Shortlist, Ask more and Reject; drafted candidate messages that the employer approves.
 
+## Audit log
+Every scoring run, consistency check, human decision, message approval and data deletion adds one row to `audit_log`
+(who acted, model, a hash of the prompt files, a hash of the inputs, and a summary). Triggers block UPDATE and DELETE, and the
+table has no foreign keys, so a candidate who deletes their data does not delete the log. Rows hold only ids, scores
+and hashes: `audit.record` refuses free text, so answers and quotes never enter the log. View it at
+`audit.html?role=ID`. **Durability:** on the Render free tier the disk is wiped on restart, so the log is not durable
+there without a persistent disk.
+## Human review queue
+After scoring, a candidate is queued for a person when the final score is under `REVIEW_SCORE_THRESHOLD` (default 2.5 out of 5),
+no quality got a score, a score has low confidence, or the checker rejected a score. `reviews.html?role=ID` shows the evidence
+trail. An item closes only when a person records a decision through the existing decision buttons and writes a reason. Nothing is
+rejected automatically.
+## Rejection and feedback
+`shortlist` and `not_selected` messages come from fixed templates in `templates/`, not from the LLM. They name a real strength (in the
+candidate's own words), the qualities where there was little evidence, and a timeline line (`RESPONSE_TIMELINE_DAYS`, default 7). Feedback uses
+scores and their quotes only, never flags. The dashboard marks candidates who have a decision but no approved reply, so nobody is left waiting.
+`policy.html` states the rules in plain language.
+## GitHub verification (optional, `ENABLE_VERIFICATION=1`)
+A candidate may add a GitHub link. After the interview the app reads the **public** GitHub API (languages, commits in the last 90 days,
+tests folders, README for up to 3 recent own repositories; `GITHUB_TOKEN` is optional and raises the rate limit). Skills claimed in the
+redacted resume are found by an LLM call and each needs a word-for-word quote. Labels: **verified** (a public repo uses that language),
+**unverified** (not seen there, which does not mean false) and **claimed** (GitHub was not read). The result is shown to the employer only
+on the candidate page. It is never given to the scorer, so blind scoring stays intact, and it never rejects anyone or lowers a score.
+Degree and certificate checks and background checks are not built.
+## Voice (dictation and read-aloud)
+The employer can pick the channel "typing, plus dictation and read-aloud" on the intake page. The candidate page then shows a
+microphone button, a microphone test and a "read questions aloud" switch. They use the browser's own speech recognition and speech
+synthesis, so the server stays text-only and never receives audio. The consent notice says the browser vendor may process the audio.
+Any error falls back to typing. Speech recognition works in Chrome and Edge; support varies in other browsers.
+## Adaptive follow-ups (optional, `ENABLE_ADAPTIVE=1`)
+The planned core questions are the same for every candidate and never change. Only the follow-up that comes after a thin answer adapts:
+it is taken from `data/question_bank.json` (2 easier and 2 harder questions per quality). If the best quote in the candidate's last answer was
+medium or strong, the next follow-up is harder (specifics, trade-offs); otherwise it is an easier, more concrete prompt. A question is never asked twice,
+the choice is logged by id in the audit log, and the bank is checked for protected-topic wording when it loads. If the bank has nothing unused, the
+normal LLM follow-up is used. The 10-candidate evals have not been re-run with this flag.
+## Fairness report (optional, `ENABLE_FAIRNESS=1`)
+`fairness.html?role=ID` shows, for scored candidates of one role, the average score, coverage and pass rate (3 out of 5 or more) per quality, and flags drift
+when a quality sits more than 0.75 points from the other qualities, or moved since the last saved snapshot (average over 0.5 points, coverage or pass rate over
+20 points). Nothing is shown below 5 candidates, and a quality with fewer than 5 scores is hidden. The pass score and the drift limits are my assumptions
+(constants in `backend/fairness.py`). No demographic data is collected, so the report cannot compare groups of people; it only checks that a quality's
+questions and scoring behave steadily. Voluntary demographic cohorts are not built.
 ## How the agent avoids hallucinating
 
 The agent never scores from impressions. Every score must cite quotes that the candidate actually wrote, and the code
@@ -64,6 +107,11 @@ Settings in `.env` (names only here, never commit real values):
 | `FI_PROJECT_NAME`, `FI_TRACING=off` | optional | Name the trace project, or force tracing off. |
 | `DEMO_MODE=1` | optional | Start from the seeded demo database (see below). |
 | `HIRING_DB_PATH` | optional | Database file (default `db/hiring.db`). |
+| `REVIEW_SCORE_THRESHOLD` | optional | Final score (0-5, default 2.5) under which a candidate enters the human review queue. |
+| `RESPONSE_TIMELINE_DAYS` | optional | Days promised in shortlist and not-selected messages (1-60, default 7). |
+| `ENABLE_VERIFICATION`, `GITHUB_TOKEN` | optional | Turn on GitHub verification; the token only raises the GitHub rate limit. |
+| `ENABLE_ADAPTIVE` | optional | Follow-ups come from the question bank (easier or harder). |
+| `ENABLE_FAIRNESS` | optional | Turn on the aggregate fairness report. |
 
 ## Run
 

@@ -1,0 +1,60 @@
+<!-- audit.html
+     Employer page that lists the audit log of a role: what the AI agent and the people did, with the model,
+     prompt version and input hash. Open as audit.html?role=<id> (optional &candidate=<id>).
+     It exists so anyone can check what the AI did. Rows hold ids, scores and hashes only, never a candidate's words. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Audit log - AI Hiring Agent</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23101a33%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%277%27 fill=%27%23f2b134%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app/style.css">
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="/app/index.html">AI Hiring Agent</a><span class="topbar-tag">Evidence first. A person decides.</span></div></header>
+<main class="page wide">
+  <h1 id="title">Audit log</h1>
+  <p id="status" class="note">Loading...</p>
+  <p class="hint">Each row says who acted (the AI agent or a person), the model, a hash of the prompt file, and a hash of the
+    inputs. Rows keep ids, scores and hashes only, so they stay after a candidate deletes their data. Nobody can edit or delete a row.</p>
+  <table id="table" hidden>
+    <thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Candidate</th><th>Model</th><th>Prompt</th><th>Inputs hash</th><th>Result</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</main>
+<script src="/app/common.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const roleId = params.get("role");
+  const candidateId = params.get("candidate");
+  const statusBox = document.getElementById("status");
+  function render(data) {
+    const rows = document.getElementById("rows");
+    rows.replaceChildren();
+    data.entries.forEach((e) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(h("td", e.created_at));
+      tr.appendChild(h("td", e.actor === "human" ? "person" + (e.actor_label ? " (" + e.actor_label + ")" : "") : "AI agent"));
+      tr.appendChild(h("td", e.action.replace(/_/g, " ")));
+      tr.appendChild(h("td", e.candidate_id === null ? "-" : "#" + e.candidate_id));
+      tr.appendChild(h("td", e.model || "-"));
+      tr.appendChild(h("td", e.prompt_version || "-"));
+      tr.appendChild(h("td", e.inputs_hash || "-"));
+      tr.appendChild(h("td", JSON.stringify(e.output), "hint"));
+      rows.appendChild(tr);
+    });
+    document.getElementById("table").hidden = data.entries.length === 0;
+    statusBox.className = "note";
+    statusBox.textContent = data.entries.length ? "" : "Nothing has been logged yet.";
+  }
+  async function load() {
+    if (!roleId) { statusBox.className = "error"; statusBox.textContent = "Open as audit.html?role=<id>."; return; }
+    const extra = candidateId ? `?candidate_id=${encodeURIComponent(candidateId)}` : "";
+    try { render(await employerJson(`/report/${roleId}/audit${extra}`)); }
+    catch (error) { statusBox.className = "error"; statusBox.textContent = error.message; }
+  }
+  load();
+</script>
+</body>
+</html>

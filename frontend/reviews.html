@@ -1,0 +1,90 @@
+<!-- reviews.html
+     Employer page for the human review queue: candidates whose score is low, whose confidence is low, or whose score
+     the checker rejected. Each one shows the evidence trail and closes only when a person decides and writes a reason.
+     Open as reviews.html?role=<id>. It exists so these candidates are never decided by the AI alone. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Review queue - AI Hiring Agent</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23101a33%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%277%27 fill=%27%23f2b134%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app/style.css">
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="/app/index.html">AI Hiring Agent</a><span class="topbar-tag">Evidence first. A person decides.</span></div></header>
+<main class="page wide">
+  <h1 id="title">Review queue</h1>
+  <p id="status" class="note">Loading...</p>
+  <p class="hint">These candidates need a person to look closely. Nothing here rejects anyone. An item closes only when you
+    record a decision and a short reason.</p>
+  <div id="items"></div>
+</main>
+<script src="/app/common.js"></script>
+<script>
+  const roleId = new URLSearchParams(location.search).get("role");
+  const statusBox = document.getElementById("status");
+  const WHY = { no_score: "No quality had enough evidence for a score",
+    low_final: "The final score is under the review limit",
+    low_confidence: "Low confidence in", checker_rejected: "The checker rejected the score for" };
+  function why(code) {
+    const [kind, quality] = code.split(":");
+    return (WHY[kind] || kind) + (quality ? " " + quality : "");
+  }
+  async function decide(candidateId, decision, reason) {
+    if (!reason.trim()) { statusBox.className = "error"; statusBox.textContent = "Please write a reason first."; return; }
+    const who = localStorage.getItem("decider") || prompt("Your name (saved with the decision):") || "employer";
+    localStorage.setItem("decider", who);
+    try {
+      await employerJson(`/decision/${candidateId}`, { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision, by_human: who, reason }) });
+      load();
+    } catch (error) { statusBox.className = "error"; statusBox.textContent = error.message; }
+  }
+  function card(item) {
+    const box = h("div", null, "card");
+    const link = h("a", item.label);
+    link.href = `/app/candidate.html?role=${roleId}&candidate=${item.candidate_id}`;
+    const head = h("h3"); head.appendChild(link);
+    box.appendChild(head);
+    item.reasons.forEach((code) => box.appendChild(h("div", why(code), "flag")));
+    box.appendChild(h("p", "Score: " + (item.final_percent === null ? "INSUFFICIENT EVIDENCE" : item.final_percent + " / 100") +
+      ", coverage " + Math.round(item.coverage * 100) + "%, confidence " + (item.confidence || "-"), "note"));
+    item.trail.forEach((q) => {
+      const row = h("div");
+      row.appendChild(h("strong", q.name + ": " + (q.insufficient ? "INSUFFICIENT EVIDENCE" : q.score + " / 5") +
+        " (confidence " + (q.confidence || "-") + ", checker " + q.checker_status + ")"));
+      row.appendChild(h("div", q.reason, "hint"));
+      q.evidence.forEach((e) => row.appendChild(h("div", "\"" + e.quote + "\" (turn " + e.turn_no + ")", "quote")));
+      box.appendChild(row);
+    });
+    if (item.status === "closed") {
+      box.appendChild(h("p", "Closed. Reason: " + item.close_reason, "note"));
+      return box;
+    }
+    const reason = document.createElement("textarea");
+    reason.rows = 2; reason.maxLength = 500; reason.placeholder = "Your reason (required)";
+    box.appendChild(reason);
+    const buttons = h("p");
+    [["shortlist", "Shortlist"], ["ask_more", "Ask more"], ["reject", "Reject"]].forEach(([value, label]) => {
+      const button = h("button", label, "btn-" + value);
+      button.onclick = () => decide(item.candidate_id, value, reason.value);
+      buttons.appendChild(button);
+    });
+    box.appendChild(buttons);
+    return box;
+  }
+  async function load() {
+    if (!roleId) { statusBox.className = "error"; statusBox.textContent = "Open as reviews.html?role=<id>."; return; }
+    try {
+      const data = await employerJson(`/report/${roleId}/reviews?status=open`);
+      const list = document.getElementById("items");
+      list.replaceChildren(...data.items.map(card));
+      statusBox.className = "note";
+      statusBox.textContent = data.items.length ? "Review limit: final score under " + data.threshold + " / 5." : "Nobody is waiting for review.";
+    } catch (error) { statusBox.className = "error"; statusBox.textContent = error.message; }
+  }
+  load();
+</script>
+</body>
+</html>

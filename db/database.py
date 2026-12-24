@@ -116,6 +116,59 @@ CREATE TABLE IF NOT EXISTS messages (
     status       TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved')),
     created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+-- Append-only record of what the AI and people did. No foreign keys on purpose: deleting a candidate
+-- or role must not delete the proof of what happened. Rows hold only ids, scores and hashes (see backend/audit.py).
+CREATE TABLE IF NOT EXISTS audit_log (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    role_id        INTEGER,
+    candidate_id   INTEGER,
+    actor          TEXT NOT NULL CHECK (actor IN ('agent', 'human')),
+    actor_label    TEXT,
+    action         TEXT NOT NULL,
+    model          TEXT,
+    prompt_version TEXT,
+    inputs_hash    TEXT,
+    output_json    TEXT NOT NULL,
+    created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+
+-- Candidates a person should look at closely. An item closes only when a person records a decision with a reason.
+-- It has a candidate foreign key, so it is deleted with the candidate (it holds the person's reason text).
+CREATE TABLE IF NOT EXISTS review_items (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    role_id      INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    candidate_id INTEGER NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+    reasons_json TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+    decision_id  INTEGER,
+    close_reason TEXT,
+    created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    closed_at    TEXT
+);
+
+-- Public GitHub facts for the employer only (never sent to the scorer). Deleted with the candidate.
+CREATE TABLE IF NOT EXISTS verifications (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_id INTEGER NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+    source       TEXT NOT NULL DEFAULT 'github',
+    status       TEXT NOT NULL CHECK (status IN ('ok', 'no_profile', 'rate_limited', 'error', 'no_link')),
+    summary_json TEXT,
+    claims_json  TEXT,
+    checked_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Saved aggregate statistics of a role, so later reports can show drift. Holds no candidate ids and no demographics.
+CREATE TABLE IF NOT EXISTS fairness_snapshots (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    role_id    INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    n          INTEGER NOT NULL,
+    stats_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -125,6 +178,8 @@ MIGRATIONS = [
     ("candidates", "started_at", "TEXT"), ("candidates", "display_name", "TEXT"),
     ("candidates", "contact", "TEXT"), ("scores", "evidence_ids", "TEXT"),
     ("scores", "checker_note", "TEXT"),
+    ("candidates", "consent_version", "TEXT"), ("candidates", "consent_at", "TEXT"),
+    ("candidates", "github_url", "TEXT"), ("roles", "channel", "TEXT NOT NULL DEFAULT 'text'"),
 ]
 
 

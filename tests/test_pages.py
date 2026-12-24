@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from backend.main import app
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
-PAGES = ["index.html", "intake.html", "brief.html", "interview.html", "dashboard.html", "candidate.html", "common.js"]
+PAGES = ["index.html", "intake.html", "brief.html", "interview.html", "dashboard.html", "candidate.html", "audit.html", "reviews.html", "policy.html", "fairness.html", "common.js"]
 
 
 @pytest.mark.parametrize("name", PAGES)

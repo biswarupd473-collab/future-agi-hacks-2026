@@ -1,0 +1,15 @@
+﻿# not_selected.txt
+# Fixed text of the 'not selected' message, filled in by backend/messages.py. Lines starting with # are removed.
+# It exists so a rejection is always kind, specific and has a timeline, with no AI-written wording.
+Hello {name},
+
+Thank you for the time and care you put into the interview for {role}. We read your answers carefully.
+
+After a person on our team reviewed your interview, we have decided not to move forward with your application this time.
+{strengths}{gaps}
+{timeline}
+
+We wish you well in your search.
+
+Best wishes,
+the hiring team

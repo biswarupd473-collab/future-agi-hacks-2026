@@ -1,0 +1,11 @@
+﻿# shortlist.txt
+# Fixed text of the 'shortlist' message, filled in by backend/messages.py. Lines starting with # are removed.
+# It exists so the next-step message is consistent and always has a timeline, with no AI-written wording.
+Hello {name},
+
+Thank you for your interview for {role}. A person on our team reviewed your answers, and we would like to take you to the next step.
+{strengths}
+{timeline}
+
+Best wishes,
+the hiring team

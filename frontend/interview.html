@@ -14,20 +14,19 @@
 <body>
 <header class="topbar"><div class="topbar-inner"><span class="brand">AI Hiring Agent</span><span class="topbar-tag">Evidence first. A person decides.</span></div></header>
 <main class="page narrow">
-  <h1 id="title">Interview</h1>
+  <h1><span id="title">Interview</span><span class="ai-badge">AI</span></h1>
   <div id="message"></div>
 
   <div id="consent" hidden>
-    <p>This is an <strong>AI-assisted interview</strong> of about <span id="minutes"></span> minutes.
+    <p>This is an <strong>AI-assisted interview</strong> <span class="ai-badge">AI</span> of about <span id="minutes"></span> minutes.
        You will answer a few questions and a small job-like task, in writing.</p>
-    <ul>
-      <li>Your answers are saved so the employer can read them and see why each score was given.</li>
-      <li>Your name, age, gender, college name and photo are hidden from the scoring step.</li>
-      <li>The AI only gathers evidence. A human makes the final decision.</li>
-      <li>You can pause and come back with this same link on this browser, and you can delete your data at any time.</li>
-    </ul>
+    <ul id="notice"></ul>
+    <p class="note">You can pause and come back with this same link on this browser.
+       Read our <a href="/app/policy.html" target="_blank" rel="noopener">policy</a>.</p>
     <label>Your name (optional, only the employer sees it) <input type="text" id="display_name" maxlength="200"></label>
     <label>Email or phone (optional, so the employer can reply) <input type="text" id="contact" maxlength="200"></label>
+    <label id="github-box" hidden>Your GitHub profile link (optional, for technical roles; only the employer sees it)
+      <input type="text" id="github_url" maxlength="200" placeholder="https://github.com/yourname"></label>
     <label>Paste your background or resume (optional) <textarea id="resume" rows="5" maxlength="8000"></textarea></label>
     <p><label><input type="checkbox" id="agree"> I understand and agree to take this interview.</label></p>
     <p><button id="start" disabled>Start</button></p>
@@ -37,6 +36,12 @@
     <span id="timer"></span>
     <div id="chat"></div>
     <div id="answer-box">
+      <div id="voice-tools" hidden>
+        <button type="button" id="mic">Start dictation</button>
+        <button type="button" id="mic-test">Test microphone</button>
+        <label><input type="checkbox" id="read-aloud"> Read questions aloud</label>
+        <span id="voice-status" class="note"></span>
+      </div>
       <textarea id="answer" rows="5" maxlength="4000" placeholder="Type your answer here"></textarea>
       <p><button id="send">Send</button> <button id="retry" hidden>Retry</button>
          <span class="note">Up to 4000 characters.</span></p>
@@ -51,6 +56,7 @@
   const storeKey = "session:" + token;
   const el = (id) => document.getElementById(id);
   let sessionKey = localStorage.getItem(storeKey);
+  let noticeVersion = "";
 
   function say(text, isError) {
     el("message").className = isError ? "error" : "note";
@@ -65,7 +71,101 @@
     el("chat").appendChild(div);
   }
 
+  // ---- Voice tools (only when the role's channel is "voice") ----
+  // Everything here runs in this browser. The server only ever receives the text you send, never audio.
+  // Any problem falls back to typing, which always works.
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let voiceOn = false, recognition = null, listening = false, lastQuestion = "";
+  function voiceNote(text, isError) {
+    el("voice-status").className = isError ? "error" : "note";
+    el("voice-status").textContent = text || "";
+  }
+  function setupVoice() {
+    if (voiceOn) return;
+    voiceOn = true;
+    el("voice-tools").hidden = false;
+    if (!SpeechRec) {
+      el("mic").disabled = true;
+      voiceNote("Dictation is not supported in this browser. Please type your answers (Chrome and Edge usually support it).", false);
+    }
+    if (!("speechSynthesis" in window)) el("read-aloud").disabled = true;
+  }
+  function stopListening() {
+    if (recognition) { try { recognition.stop(); } catch (e) { /* already stopped */ } }
+    listening = false;
+    el("mic").textContent = "Start dictation";
+  }
+  function startListening() {
+    const base = el("answer").value.trim();
+    let finalText = "";
+    recognition = new SpeechRec();
+    recognition.lang = navigator.language || "en-US";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.onresult = (event) => {
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const piece = event.results[i][0].transcript;
+        if (event.results[i].isFinal) finalText += piece; else interim += piece;
+      }
+      el("answer").value = (base + " " + finalText + interim).trim().slice(0, 4000);
+    };
+    recognition.onerror = (event) => {
+      voiceNote("Dictation stopped (" + event.error + "). You can keep typing.", true);
+      stopListening();
+    };
+    recognition.onend = () => { listening = false; el("mic").textContent = "Start dictation"; };
+    try {
+      recognition.start();
+      listening = true;
+      el("mic").textContent = "Stop dictation";
+      voiceNote("Listening. Your browser's speech service may process the audio. You can edit the text before sending.", false);
+    } catch (error) {
+      voiceNote("Could not start dictation. Please type your answer.", true);
+      stopListening();
+    }
+  }
+  el("mic").addEventListener("click", () => { if (listening) stopListening(); else startListening(); });
+  async function testMicrophone() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      voiceNote("This browser cannot test the microphone. You can still type your answers.", true);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const context = new (window.AudioContext || window.webkitAudioContext)();
+      const analyser = context.createAnalyser();
+      context.createMediaStreamSource(stream).connect(analyser);
+      const samples = new Uint8Array(analyser.fftSize);
+      let loudest = 0;
+      voiceNote("Say a few words for 3 seconds...", false);
+      const until = Date.now() + 3000;
+      while (Date.now() < until) {
+        analyser.getByteTimeDomainData(samples);
+        samples.forEach((s) => { loudest = Math.max(loudest, Math.abs(s - 128)); });
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      stream.getTracks().forEach((track) => track.stop());
+      context.close();
+      if (loudest > 8) voiceNote("Your microphone works.", false);
+      else voiceNote("We did not hear any sound. Check your microphone, or type your answers.", true);
+    } catch (error) {
+      voiceNote("Could not use the microphone (" + error.name + "). You can type your answers.", true);
+    }
+  }
+  el("mic-test").addEventListener("click", testMicrophone);
+  function speakQuestion(text) {
+    if (!voiceOn || !el("read-aloud").checked || !text || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  }
+  el("read-aloud").addEventListener("change", () => {
+    if (el("read-aloud").checked) speakQuestion(lastQuestion);
+    else if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  });
   function render(view) {
+    if (view.channel === "voice") setupVoice();
+    stopListening();
     el("chat").replaceChildren();
     view.transcript.forEach((t) => addBubble(t.speaker, t.text));
     el("answer-box").hidden = view.done;
@@ -74,6 +174,8 @@
     el("retry").hidden = true;
     el("answer").value = "";
     window.scrollTo(0, document.body.scrollHeight);
+    lastQuestion = view.question || "";
+    speakQuestion(lastQuestion);
   }
 
   async function post(path, body) {
@@ -101,6 +203,15 @@
     if (!response.ok) { say(data.detail || "Could not load the interview.", true); return; }
     el("title").textContent = "Interview for: " + data.title;
     el("minutes").textContent = data.minutes;
+    noticeVersion = data.notice.version;
+    el("github-box").hidden = !data.verification_enabled;
+    data.notice.points.forEach((p) => {
+      const li = document.createElement("li");
+      const strong = document.createElement("strong");
+      strong.textContent = p.heading + ": ";
+      li.append(strong, p.text);   // text only, so the notice can never inject markup
+      el("notice").appendChild(li);
+    });
     el("consent").hidden = false;
   }
 
@@ -109,7 +220,7 @@
   el("start").addEventListener("click", async () => {
     el("start").disabled = true;
     const r = await post("consent", { agree: el("agree").checked, display_name: el("display_name").value,
-      contact: el("contact").value, resume_text: el("resume").value });
+      contact: el("contact").value, resume_text: el("resume").value, notice_version: noticeVersion, github_url: el("github_url").value });
     if (!r.ok) { say(r.data.detail || "Could not start.", true); el("start").disabled = false; return; }
     sessionKey = r.data.session_key;
     localStorage.setItem(storeKey, sessionKey);
@@ -118,6 +229,7 @@
 
   async function submit(retry) {
     const text = el("answer").value;
+    stopListening();
     el("send").disabled = true;
     say("Thinking...", false);
     try {

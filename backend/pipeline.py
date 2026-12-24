@@ -5,7 +5,7 @@
 import logging
 import sqlite3
 
-from backend import consistency, scoring
+from backend import consistency, review, scoring
 from backend.llm import LLMError
 from backend.tracing import traced_step
 from db.database import update_row
@@ -32,5 +32,6 @@ def run_for_candidate(conn: sqlite3.Connection, candidate_id: int) -> str:
             logger.warning("Scoring failed for candidate %s.", candidate_id)
             update_row(conn, "candidates", candidate_id, {"status": "needs_rescore"})
             return "needs_rescore"
+        review.evaluate(conn, candidate_id)  # queues the candidate for a person when needed; never rejects
         update_row(conn, "candidates", candidate_id, {"status": "scored"})
         return "scored"

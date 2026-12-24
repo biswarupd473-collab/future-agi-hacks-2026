@@ -8,7 +8,7 @@ import sqlite3
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException
 
-from backend import scorecard, scoring
+from backend import audit, fairness, messages, review, scorecard, scoring, verify_github
 from backend.deps import get_db, open_db, require_employer
 from backend.pipeline import run_for_candidate
 from backend.qualities import CANDIDATE_QUALITIES, QUALITIES
@@ -51,6 +51,10 @@ def _latest_decision(conn: sqlite3.Connection, candidate_id: int) -> dict | None
     return decisions[-1] if decisions else None
 
 
+def _open_review(conn: sqlite3.Connection, candidate_id: int) -> dict | None:
+    """The candidate's open review item with reason codes as a list, or None."""
+    item = review.open_item(conn, candidate_id)
+    return review.parse(item) if item else None
 def _summary(conn: sqlite3.Connection, candidate_id: int, weights: dict) -> tuple[list[dict], dict]:
     scores = list_rows(conn, "scores", candidate_id=candidate_id)
     return scores, scoring.summarize(scores, weights)
@@ -75,11 +79,68 @@ def ranked_list(role_id: int, conn: sqlite3.Connection = Depends(get_db)) -> dic
             "candidate_id": candidate["id"], "label": f"Candidate #{candidate['id']}",
             "status": candidate["status"], **summary,
             "flags": [{"type": f["type"], "note": f.get("note", "")} for f in _flags(conn, candidate["id"])][:3],
-            "decision": decision["decision"] if decision else None})
+            "decision": decision["decision"] if decision else None,
+            "review_open": review.open_item(conn, candidate["id"]) is not None,
+            "message_pending": messages.awaiting_message(conn, candidate["id"])})
     rows.sort(key=lambda r: scoring.rank_key(r))
     return {"role_id": role_id, "title": plan["title"], "candidates": rows}
 
 
+def _require_fairness_on() -> None:
+    if not fairness.enabled():
+        raise HTTPException(status_code=404, detail="The fairness report is switched off (ENABLE_FAIRNESS).")
+
+
+@router.get("/report/{role_id}/fairness")
+def fairness_report(role_id: int, conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """Aggregate statistics per quality (average, coverage, pass rate) with drift flags. 404 when the flag is off.
+    Below 5 scored candidates only the count is returned. No candidate ids and no demographic data are involved.
+    Declared before the candidate route so "fairness" is not read as a candidate id.
+    """
+    _require_fairness_on()
+    _plan_or_404(conn, role_id)
+    return fairness.report(conn, role_id)
+
+
+@router.post("/report/{role_id}/fairness/snapshot")
+def fairness_snapshot(role_id: int, payload: dict = Body(default={}), conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """Save the current statistics so later reports can show drift. Input: optional {"by_human": "Name"}.
+    Errors: 409 when fewer than 5 candidates are scored.
+    """
+    _require_fairness_on()
+    _plan_or_404(conn, role_id)
+    try:
+        return fairness.save_snapshot(conn, role_id, str(payload.get("by_human") or "employer").strip()[:100])
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+
+
+@router.get("/report/{role_id}/audit")
+def audit_trail(role_id: int, candidate_id: int | None = None, conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """The audit log of a role (newest first), optionally for one candidate id.
+    Rows hold ids, scores and hashes only, and stay after a candidate deletes their data.
+    Declared before the candidate route so "audit" is not read as a candidate id.
+    """
+    _plan_or_404(conn, role_id)
+    return {"role_id": role_id, "entries": audit.list_entries(conn, role_id, candidate_id)}
+@router.get("/report/{role_id}/reviews")
+def review_queue(role_id: int, status: str = "open", conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """The human review queue of a role. status: "open" (default), "closed" or "all".
+    Each item lists why it was queued and the evidence trail (every quality with its score, reason, checker
+    verdict and quotes). Closing happens only through POST /decision with a reason.
+    """
+    _plan_or_404(conn, role_id)
+    if status not in ("open", "closed", "all"):
+        raise HTTPException(status_code=400, detail="status must be open, closed or all.")
+    items = []
+    for item in list_rows(conn, "review_items", role_id=role_id):
+        if status != "all" and item["status"] != status:
+            continue
+        report = candidate_report(role_id, item["candidate_id"], conn)
+        items.append({**review.parse(item), "label": report["label"], "final_percent": report["final_percent"],
+                      "coverage": report["coverage"], "confidence": report["confidence"],
+                      "flags": report["flags"], "trail": report["qualities"]})
+    return {"role_id": role_id, "threshold": review.threshold(), "items": items}
 @router.get("/report/{role_id}/{candidate_id}")
 def candidate_report(role_id: int, candidate_id: int, conn: sqlite3.Connection = Depends(get_db)) -> dict:
     """One candidate: each quality with score, reason, evidence quotes and turn numbers, plus flags.
@@ -109,10 +170,11 @@ def candidate_report(role_id: int, candidate_id: int, conn: sqlite3.Connection =
         "flags": _flags(conn, candidate_id),
         # Original details are shown only here, after scoring, so scoring stayed blind.
         "original": {"name": candidate["display_name"], "contact": candidate["contact"],
-                     "resume": candidate["original_text"]},
+                     "resume": candidate["original_text"], "github_url": candidate["github_url"]},
         "transcript": [{"turn_no": t["turn_no"], "speaker": t["speaker"], "state": t["state"], "text": t["text"]}
                        for t in list_rows(conn, "interview_turns", candidate_id=candidate_id)],
         "decision": _latest_decision(conn, candidate_id),
+        "review": _open_review(conn, candidate_id),
         "decisions": list_rows(conn, "decisions", candidate_id=candidate_id),
     }
 
@@ -129,9 +191,25 @@ def record_decision(candidate_id: int, payload: dict = Body(...),
     by_human = str(payload.get("by_human") or "employer").strip()[:100]
     if decision not in DECISIONS:
         raise HTTPException(status_code=400, detail=f"decision must be one of: {', '.join(DECISIONS)}.")
-    if get_row(conn, "candidates", candidate_id) is None:
+    candidate = get_row(conn, "candidates", candidate_id)
+    if candidate is None:
         raise HTTPException(status_code=404, detail="Candidate not found.")
-    insert_row(conn, "decisions", {"candidate_id": candidate_id, "decision": decision, "by_human": by_human})
+    reason = str(payload.get("reason") or "").strip()
+    pending = review.open_item(conn, candidate_id)
+    if pending and not reason:
+        raise HTTPException(status_code=400, detail="This candidate is in the review queue. Please write a short reason "
+                                                    "for your decision.")
+    if len(reason) > review.MAX_REASON_CHARS:
+        raise HTTPException(status_code=400, detail=f"The reason must be under {review.MAX_REASON_CHARS} characters.")
+    decision_id = insert_row(conn, "decisions", {"candidate_id": candidate_id, "decision": decision,
+                                                 "by_human": by_human})
+    closed = review.close_item(conn, candidate_id, decision_id, reason) if pending else None
+    # The reason is free text, so only its hash goes into the audit log.
+    audit.record(conn, actor="human", actor_label=by_human, action="decision", role_id=candidate["role_id"],
+                 candidate_id=candidate_id,
+                 output={"decision": decision, "decision_id": decision_id,
+                         "review_id": closed["id"] if closed else None,
+                         "reason_hash": audit.hash_value(reason) if reason else None})
     return {"candidate_id": candidate_id, "decision": decision, "by_human": by_human}
 
 
@@ -160,4 +238,45 @@ def delete_candidate(role_id: int, candidate_id: int, conn: sqlite3.Connection =
     """Delete a candidate and everything stored about them, on request."""
     _candidate_or_404(conn, role_id, candidate_id)
     delete_row(conn, "candidates", candidate_id)
+    # The log keeps the fact of the deletion (ids only), not the candidate's data.
+    audit.record(conn, actor="human", actor_label="employer", action="data_deleted", role_id=role_id,
+                 candidate_id=candidate_id, output={"deleted": True})
     return {"deleted": True}
+
+
+def _verify(candidate_id: int) -> None:
+    """Background job: read the GitHub profile again with its own connection."""
+    conn = open_db()
+    try:
+        verify_github.verify_candidate(conn, candidate_id)
+    finally:
+        conn.close()
+
+
+def _require_verification_on() -> None:
+    if not verify_github.enabled():
+        raise HTTPException(status_code=404, detail="GitHub verification is switched off (ENABLE_VERIFICATION).")
+
+
+@router.get("/report/{role_id}/{candidate_id}/verification")
+def verification(role_id: int, candidate_id: int, conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """GitHub facts and claim labels (verified, claimed, unverified) for the employer only.
+    Never used for scoring: the scorer cannot reach this table. 404 when the feature flag is off.
+    Output: {"candidate_id", "github_url", "result": {status, checked_at, summary, claims} or null}.
+    """
+    _require_verification_on()
+    candidate = _candidate_or_404(conn, role_id, candidate_id)
+    return {"candidate_id": candidate_id, "github_url": candidate["github_url"],
+            "result": verify_github.get_verification(conn, candidate_id)}
+
+
+@router.post("/report/{role_id}/{candidate_id}/verification")
+def run_verification(role_id: int, candidate_id: int, background: BackgroundTasks,
+                     conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """Read the candidate's public GitHub profile again (for example after a rate limit). Runs in the background."""
+    _require_verification_on()
+    candidate = _candidate_or_404(conn, role_id, candidate_id)
+    if not candidate["github_url"]:
+        raise HTTPException(status_code=409, detail="This candidate did not give a GitHub link.")
+    background.add_task(_verify, candidate_id)
+    return {"candidate_id": candidate_id, "status": "checking"}

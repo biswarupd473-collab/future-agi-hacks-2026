@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, field_validator
 
-from backend import scorecard
+from backend import audit, scorecard
 from backend.interview import redacted_turns
 from backend.llm import call_llm_json, load_prompt
 from backend.qualities import CANDIDATE_QUALITIES, QUALITIES
@@ -190,6 +190,12 @@ def score_candidate(conn: sqlite3.Connection, candidate_id: int) -> list[dict]:
             "confidence": row["confidence"], "reason": row["reason"], "checker_status": row["checker_status"],
             "evidence_ids": json.dumps(row["evidence_ids"]), "checker_note": row["checker_note"]})
         saved.append(row)
+    audit.record(
+        conn, actor="agent", action="score", role_id=candidate["role_id"], candidate_id=candidate_id,
+        prompts=("score", "check"),
+        inputs={q: [[e["id"], e["quote"], e["strength"]] for e in rows] for q, rows in evidence.items()},
+        output={"scores": [{"quality": r["quality"], "score": r["score"], "confidence": r["confidence"],
+                            "checker": r["checker_status"], "evidence_ids": r["evidence_ids"]} for r in saved]})
     return saved
 
 

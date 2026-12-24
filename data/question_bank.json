@@ -1,0 +1,182 @@
+﻿{
+    "version":  "1",
+    "note":  "Follow-up questions per quality. Easier = a gentle, concrete prompt. Harder = asks for specifics, numbers or trade-offs. Core questions are not here and never change.",
+    "followups":  {
+                      "experience":  {
+                                         "easier":  [
+                                                        {
+                                                            "id":  "experience-e1",
+                                                            "text":  "Can you tell me about one thing you have done that is close to this work, and what your part in it was?"
+                                                        },
+                                                        {
+                                                            "id":  "experience-e2",
+                                                            "text":  "What is one skill you learned by doing, and where did you first use it?"
+                                                        }
+                                                    ],
+                                         "harder":  [
+                                                        {
+                                                            "id":  "experience-h1",
+                                                            "text":  "Think of your most relevant piece of work. What was the result, and how did you know it worked?"
+                                                        },
+                                                        {
+                                                            "id":  "experience-h2",
+                                                            "text":  "What did you learn from that work that you would do differently on this job?"
+                                                        }
+                                                    ]
+                                     },
+                      "skill":  {
+                                    "easier":  [
+                                                   {
+                                                       "id":  "skill-e1",
+                                                       "text":  "Can you walk me through, step by step, how you would do the task we just talked about?"
+                                                   },
+                                                   {
+                                                       "id":  "skill-e2",
+                                                       "text":  "Which tool or method would you use first for this task, and why?"
+                                                   }
+                                               ],
+                                    "harder":  [
+                                                   {
+                                                       "id":  "skill-h1",
+                                                       "text":  "If you had half the time for this task, what would you cut or change, and what would you protect?"
+                                                   },
+                                                   {
+                                                       "id":  "skill-h2",
+                                                       "text":  "How would you check that your finished work is good before you hand it over?"
+                                                   }
+                                               ]
+                                },
+                      "honesty":  {
+                                      "easier":  [
+                                                     {
+                                                         "id":  "honesty-e1",
+                                                         "text":  "Can you tell me the order in which things happened in that project, from the start to the end?"
+                                                     },
+                                                     {
+                                                         "id":  "honesty-e2",
+                                                         "text":  "Which part of that work did you do yourself, and which part did others do?"
+                                                     }
+                                                 ],
+                                      "harder":  [
+                                                     {
+                                                         "id":  "honesty-h1",
+                                                         "text":  "What is one thing in that project that did not go well, and what was your part in it?"
+                                                     },
+                                                     {
+                                                         "id":  "honesty-h2",
+                                                         "text":  "How long did each stage of that work take, and how do you remember it?"
+                                                     }
+                                                 ]
+                                  },
+                      "mindset":  {
+                                      "easier":  [
+                                                     {
+                                                         "id":  "mindset-e1",
+                                                         "text":  "Can you tell me about a time you were given feedback, and what you did next?"
+                                                     },
+                                                     {
+                                                         "id":  "mindset-e2",
+                                                         "text":  "What is one thing you taught yourself recently, and how did you go about it?"
+                                                     }
+                                                 ],
+                                      "harder":  [
+                                                     {
+                                                         "id":  "mindset-h1",
+                                                         "text":  "Tell me about a time you disagreed with feedback. What did you do, and what changed afterwards?"
+                                                     },
+                                                     {
+                                                         "id":  "mindset-h2",
+                                                         "text":  "When something you owned went wrong, what exactly did you do in the first day?"
+                                                     }
+                                                 ]
+                                  },
+                      "multitasking":  {
+                                           "easier":  [
+                                                          {
+                                                              "id":  "multitasking-e1",
+                                                              "text":  "When you have several things to do at once, what do you do first, and how do you decide?"
+                                                          },
+                                                          {
+                                                              "id":  "multitasking-e2",
+                                                              "text":  "Can you give an example of a busy week and how you kept track of everything?"
+                                                          }
+                                                      ],
+                                           "harder":  [
+                                                          {
+                                                              "id":  "multitasking-h1",
+                                                              "text":  "Two deadlines clash and you cannot move either. What do you drop or delay, and how do you tell people?"
+                                                          },
+                                                          {
+                                                              "id":  "multitasking-h2",
+                                                              "text":  "How do you notice early that you are falling behind, and what do you do then?"
+                                                          }
+                                                      ]
+                                       },
+                      "calm":  {
+                                   "easier":  [
+                                                  {
+                                                      "id":  "calm-e1",
+                                                      "text":  "Can you describe a stressful moment at work or study, and what you did to keep going?"
+                                                  },
+                                                  {
+                                                      "id":  "calm-e2",
+                                                      "text":  "What helps you think clearly when there is a lot to do?"
+                                                  }
+                                              ],
+                                   "harder":  [
+                                                  {
+                                                      "id":  "calm-h1",
+                                                      "text":  "Tell me about a time you reached your limit. What did you do, and who did you ask for help?"
+                                                  },
+                                                  {
+                                                      "id":  "calm-h2",
+                                                      "text":  "How do you decide when to say you cannot take on more?"
+                                                  }
+                                              ]
+                               },
+                      "communication":  {
+                                            "easier":  [
+                                                           {
+                                                               "id":  "communication-e1",
+                                                               "text":  "Can you explain, in simple words, what you did in your best piece of work?"
+                                                           },
+                                                           {
+                                                               "id":  "communication-e2",
+                                                               "text":  "How would you explain this job to a friend who has never done it?"
+                                                           }
+                                                       ],
+                                            "harder":  [
+                                                           {
+                                                               "id":  "communication-h1",
+                                                               "text":  "Tell me about a time you had to explain something hard to someone. How did you make sure they understood?"
+                                                           },
+                                                           {
+                                                               "id":  "communication-h2",
+                                                               "text":  "How do you tell someone bad news about their work or a delay?"
+                                                           }
+                                                       ]
+                                        },
+                      "collaboration":  {
+                                            "easier":  [
+                                                           {
+                                                               "id":  "collaboration-e1",
+                                                               "text":  "Can you tell me about a time you worked with others, and what your role in the team was?"
+                                                           },
+                                                           {
+                                                               "id":  "collaboration-e2",
+                                                               "text":  "Tell me about a time you helped someone else finish their work."
+                                                           }
+                                                       ],
+                                            "harder":  [
+                                                           {
+                                                               "id":  "collaboration-h1",
+                                                               "text":  "Tell me about a disagreement in a team. What did you do, and how did it end?"
+                                                           },
+                                                           {
+                                                               "id":  "collaboration-h2",
+                                                               "text":  "When a teammate was not delivering, what did you do, and what was the result?"
+                                                           }
+                                                       ]
+                                        }
+                  }
+}
