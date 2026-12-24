@@ -220,7 +220,8 @@ def clarifying_questions(fields: dict, weights: dict, has_files: bool) -> list[s
         questions.append("What is the pay range?")
     if blank("success_measures"):
         questions.append("What does success look like in this role (for example tasks per week or response time)?")
+    # "clear_need" is not asked: the employer's approval of the brief covers it (it counts as 0).
     for key, label in QUALITIES.items():
-        if key not in weights:
+        if key != "clear_need" and key not in weights:
             questions.append(f"How important is '{label}' from 0 (not at all) to 100 (most important)?")
     return questions

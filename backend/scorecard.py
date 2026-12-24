@@ -82,7 +82,7 @@ class QualityCard(BaseModel):
 
 
 class Scorecard(BaseModel):
-    """The 7 qualities with weights (percent, sum 100) and the question plan per interview stage."""
+    """All known qualities with weights (percent, sum 100) and the question plan per interview stage."""
     qualities: dict[str, QualityCard]
     weights: dict[str, float]
     question_plan: dict[str, list[str]]
@@ -90,9 +90,9 @@ class Scorecard(BaseModel):
     @model_validator(mode="after")
     def check_whole_card(self):
         if set(self.qualities) != set(QUALITIES):
-            raise ValueError("qualities must contain exactly the 7 known qualities")
+            raise ValueError(f"qualities must contain exactly the {len(QUALITIES)} known qualities")
         if set(self.weights) != set(QUALITIES):
-            raise ValueError("weights must contain exactly the 7 known qualities")
+            raise ValueError(f"weights must contain exactly the {len(QUALITIES)} known qualities")
         if any(w < 0 for w in self.weights.values()) or sum(self.weights.values()) <= 0:
             raise ValueError("weights must not be negative and must not all be zero")
         if set(self.question_plan) != set(PLAN_STATES):
@@ -115,10 +115,12 @@ class GeneratedPlan(BaseModel):
 def normalize_weights(raw: dict[str, int]) -> dict[str, float]:
     """Turn the employer's 0-100 importance numbers into percentages that sum to 100.
 
-    Input: dict of quality -> number (all 7 qualities).
+    Input: dict of quality -> number. Every candidate quality is needed. "clear_need" is optional and
+        counts as 0, because the employer's approval covers it and the intake form does not ask for it.
     Output: dict of quality -> percent, rounded to 2 decimals.
     Errors: ScorecardError if a quality is missing or all numbers are zero.
     """
+    raw = {"clear_need": 0, **raw}
     if set(raw) != set(QUALITIES):
         raise ScorecardError("Weights are missing for some qualities. Fill them in on the intake form.")
     total = sum(raw.values())
@@ -205,9 +207,14 @@ def load_plan(conn: sqlite3.Connection, role_id: int) -> dict | None:
     cards = list_rows(conn, "scorecards", role_id=role_id)
     scorecard = None
     if cards:
+        # Roles saved before a quality was added lack it. Fill it in (no evidence list, weight 0) so the
+        # interview and scoring code never hit a missing key; editing such a role needs good evidence typed in.
+        saved_qualities = json.loads(cards[0]["qualities_json"])
+        saved_weights = json.loads(cards[0]["weights_json"])
         scorecard = {
-            "qualities": json.loads(cards[0]["qualities_json"]),
-            "weights": json.loads(cards[0]["weights_json"]),
+            "qualities": {key: saved_qualities.get(key, {"name": name, "good_evidence": []})
+                          for key, name in QUALITIES.items()},
+            "weights": {key: saved_weights.get(key, 0) for key in QUALITIES},
             "question_plan": json.loads(cards[0]["question_plan_json"]),
         }
     return {

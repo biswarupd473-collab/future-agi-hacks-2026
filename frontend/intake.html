@@ -17,7 +17,7 @@
   <p>Upload pictures of your job notes (employer pictures only, never candidate photos).</p>
   <form id="intake-form">
     <h2>Job details</h2>
-    <div class="box-grid">
+    <div class="box-grid natural">
       <label class="box">Job title <input type="text" name="title"></label>
       <label class="box">Hours <input type="text" name="hours"></label>
       <label class="box">Location / remote <input type="text" name="location"></label>
@@ -28,9 +28,13 @@
       <label class="box">Deal-breakers <textarea name="deal_breakers" rows="3"></textarea></label>
       <label class="box">What does success look like? <textarea name="success_measures" rows="3"></textarea></label>
     </div>
-    <h2>How important is each quality? (0 to 100)</h2>
-    <p class="hint">Type a number, or press +10 to raise it by 10 (the top is 100).</p>
-    <div id="weights" class="box-grid"></div>
+    <h2>How important is each quality?</h2>
+    <p class="hint">Share 100 points between the qualities. Type a number, or use -10 and +10. The total can never go above 100.</p>
+    <div id="total-bar" class="total-bar">
+      <progress id="total-progress" max="100" value="0" aria-label="Points used out of 100"></progress>
+      <p id="total-text" class="total-text"></p>
+    </div>
+    <div id="weights" class="box-grid four"></div>
     <h2>Your own attributes</h2>
     <p class="hint">Press + to add a detail the form does not ask about, for example "Dress code". It is sent with the job details.</p>
     <div id="custom-list" class="box-grid"></div>
@@ -45,33 +49,72 @@
 </main>
 <script src="/app/common.js"></script>
 <script>
-  // The 7 qualities. Keys must match backend/qualities.py.
+  // The 8 qualities shown on the form. Keys must match backend/qualities.py (the 9th key, clear_need,
+  // is covered by the employer's approval, so the form does not ask for it).
   const QUALITIES = {
-    clear_need: "verified skills and proof of work",
-    experience: "relevant experience", honesty: "integrity and accountability",
-    mindset: "coachability and growth mindset", multitasking: "Problem solving and adaptability",
-    calm: "Resilience & composure under pressure", communication: "clear communication",
+    skill: "Verified skills and proof of work",
+    experience: "Relevant experience", honesty: "Integrity and accountability",
+    mindset: "Coachability and growth mindset", multitasking: "Problem solving and adaptability",
+    calm: "Resilience & composure under pressure", communication: "Clear communication",
     collaboration: "Collaboration and teamwork"
   };
   const MAX_CUSTOM = 10;  // same limit as MAX_CUSTOM_FIELDS in backend/intake.py
+  const TOTAL_POINTS = 100;  // the grand total of all quality weights
   const weightsBox = document.getElementById("weights");
+  const totalBar = document.getElementById("total-bar");
+  const totalProgress = document.getElementById("total-progress");
+  const totalText = document.getElementById("total-text");
+  const weightInputs = [];
+  const stepButtons = [];  // {input, minus, plus} per quality, so the bar can enable/disable them
+
+  // An empty or invalid field counts as 0.
+  function valueOf(input) { return Math.max(0, Number(input.value) || 0); }
+  function totalPoints() { return weightInputs.reduce((sum, input) => sum + valueOf(input), 0); }
+  // Set one weight, but never let the grand total pass 100: the field gets only the points still free.
+  function setWeight(input, wanted) {
+    const others = totalPoints() - valueOf(input);
+    input.value = Math.max(0, Math.min(Math.round(wanted), TOTAL_POINTS - others));
+    refreshTotal();
+  }
+  // Update the bar, the text, and which -10/+10 buttons can still do something.
+  function refreshTotal() {
+    const total = totalPoints();
+    totalProgress.value = Math.min(total, TOTAL_POINTS);
+    totalText.textContent = `Total: ${total} / ${TOTAL_POINTS} points (${TOTAL_POINTS - total} left)`;
+    totalBar.classList.toggle("full", total >= TOTAL_POINTS);
+    for (const { input, minus, plus } of stepButtons) {
+      minus.disabled = valueOf(input) <= 0;
+      plus.disabled = total >= TOTAL_POINTS;
+    }
+  }
+
   for (const [key, label] of Object.entries(QUALITIES)) {
-    // One box per quality: its name, the number field, and a +10 button.
+    // One box per quality: its name, the number field, then the -10 and +10 buttons on its right.
     const box = h("div", null, "box weight-box");
     const input = h("input");
     input.type = "number";
     input.min = "0";
-    input.max = "100";
+    input.max = String(TOTAL_POINTS);
     input.dataset.key = key;
+    input.setAttribute("aria-label", label);
+    const minus = h("button", "-10", "minus10");
+    minus.type = "button";
+    minus.setAttribute("aria-label", "Take 10 off " + label);
     const plus = h("button", "+10", "plus10");
     plus.type = "button";
     plus.setAttribute("aria-label", "Add 10 to " + label);
-    // An empty field counts as 0. The total is capped at 100, the most the server accepts.
-    plus.addEventListener("click", () => { input.value = Math.min(100, (Number(input.value) || 0) + 10); });
-    box.append(h("span", label, "box-title"), h("div", null, "weight-row"));
-    box.querySelector(".weight-row").append(input, plus);
+    minus.addEventListener("click", () => setWeight(input, valueOf(input) - 10));
+    plus.addEventListener("click", () => setWeight(input, valueOf(input) + 10));
+    // Typing is capped the same way, so the total cannot pass 100.
+    input.addEventListener("input", () => { if (input.value !== "") setWeight(input, valueOf(input)); else refreshTotal(); });
+    const row = h("div", null, "weight-row");
+    row.append(input, minus, plus);
+    box.append(h("span", label, "box-title"), row);
     weightsBox.appendChild(box);
+    weightInputs.push(input);
+    stepButtons.push({ input, minus, plus });
   }
+  refreshTotal();
   // Custom attributes: each "+" press adds a box with a name, a value and a remove button.
   const customList = document.getElementById("custom-list");
   const addButton = document.getElementById("add-attr");

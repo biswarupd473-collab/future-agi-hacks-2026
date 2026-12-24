@@ -16,7 +16,7 @@ from backend.scorecard import GeneratedPlan, RoleBrief, ScorecardError
 from db.database import create_role, get_connection, insert_row, list_rows
 
 WEIGHTS = {"clear_need": 10, "skill": 40, "experience": 10, "honesty": 10,
-           "mindset": 10, "multitasking": 10, "calm": 10}
+           "mindset": 10, "multitasking": 5, "calm": 5, "communication": 5, "collaboration": 5}
 
 
 def make_plan(**changes) -> GeneratedPlan:
@@ -257,3 +257,38 @@ def test_saved_json_is_valid_json_in_database(client, conn, role_id):
     row = list_rows(conn, "scorecards")[0]
     assert set(json.loads(row["qualities_json"])) == set(QUALITIES)
     assert set(json.loads(row["question_plan_json"])) == set(scorecard.PLAN_STATES)
+
+
+# ---- the 8 candidate qualities (communication and collaboration were added later) ----
+def test_clear_need_weight_is_optional_and_counts_as_zero():
+    without = {key: 10 for key in QUALITIES if key != "clear_need"}
+    result = scorecard.normalize_weights(without)
+    assert result["clear_need"] == 0 and abs(sum(result.values()) - 100) < 0.1
+
+
+def test_a_missing_candidate_quality_is_still_an_error():
+    without = {key: 10 for key in QUALITIES if key not in ("clear_need", "collaboration")}
+    with pytest.raises(ScorecardError, match="missing"):
+        scorecard.normalize_weights(without)
+
+
+def test_every_interview_stage_points_only_at_known_qualities():
+    from backend.qualities import CANDIDATE_QUALITIES, STATE_QUALITIES
+    assert {"communication", "collaboration"} <= set(CANDIDATE_QUALITIES)
+    for state, keys in STATE_QUALITIES.items():
+        assert keys and set(keys) <= set(CANDIDATE_QUALITIES), state
+
+
+def test_role_saved_before_new_qualities_loads_with_them_filled_in(conn):
+    """A scorecard saved with the old 7 qualities must still load, so interviews and reports do not crash."""
+    role = create_role(conn, "Old role", conditions={}, metrics={"weights": WEIGHTS})
+    old_keys = [k for k in QUALITIES if k not in ("communication", "collaboration")]
+    insert_row(conn, "scorecards", {
+        "role_id": role,
+        "qualities_json": json.dumps({k: {"name": k, "good_evidence": ["x"]} for k in old_keys}),
+        "weights_json": json.dumps({k: 10 for k in old_keys}),
+        "question_plan_json": json.dumps({s: ["Q?"] for s in scorecard.PLAN_STATES}),
+    })
+    card = scorecard.load_plan(conn, role)["scorecard"]
+    assert set(card["qualities"]) == set(QUALITIES) and set(card["weights"]) == set(QUALITIES)
+    assert card["weights"]["collaboration"] == 0 and card["qualities"]["communication"]["good_evidence"] == []

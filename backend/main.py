@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.demo_mode import prepare_demo_database
@@ -46,6 +46,16 @@ async def unhandled_error(request: Request, error: Exception) -> JSONResponse:
     logger.exception("Unhandled error on %s", request.url.path)
     return JSONResponse({"detail": "Something went wrong on our side. Anything you already sent is saved. "
                                   "Please try again in a moment."}, status_code=500)
+
+
+@app.get("/", include_in_schema=False)
+def home() -> RedirectResponse:
+    """Send the bare server address to the home page, so the public link does not show "Not Found".
+
+    Input: none.
+    Output: a redirect to /app/index.html.
+    """
+    return RedirectResponse("/app/index.html")
 
 
 @app.get("/health")

@@ -21,7 +21,7 @@ backend/main.py              FastAPI app: routers, /health, serves frontend/ at 
 backend/deps.py              get_db (one connection per request), open_db, db_path, require_employer (token or local-only)
 backend/llm.py               LLM helper on the openai package: call_llm (retries, timeout), call_llm_json (schema check, 1 retry), load_prompt, load_env_file
 backend/tracing.py           Optional Future AGI tracing: setup_tracing (needs both FI keys), shutdown_tracing, traced_step(name)
-backend/qualities.py         The 7 qualities, CANDIDATE_QUALITIES (6, without clear_need), STATE_QUALITIES (main quality first)
+backend/qualities.py        The 9 qualities (clear_need + 8 candidate qualities, incl. communication and collaboration), CANDIDATE_QUALITIES (8), STATE_QUALITIES (main quality first; the two new ones are secondary targets in existing stages, no new questions)
 backend/textutil.py          normalize, quote_in (word-for-word quote check), clip
 backend/intake.py            Intake logic: file type by first bytes, read picture/PDF/text, weights check, custom attribute check (parse_custom_fields, max 10), clarifying questions
 backend/scorecard.py         Brief + scorecard models, fairness word check (BANNED_TERMS), LLM generation, save/load/approve
@@ -47,7 +47,7 @@ demo/demo.db                 Database of a real eval run (10 scripted fake candi
 frontend/index.html          Home page with the steps
 frontend/style.css           Shared look for all pages (navy + gold, serif headings, cards). No page has inline CSS
 frontend/common.js           employerFetch/employerJson (send X-Employer-Token), h() DOM helper
-frontend/intake.html         Employer intake form (full-width, bordered boxes 3 per row, +10 button per quality, + button for custom attributes) -> POST /employer/intake
+frontend/intake.html         Employer intake form (full-width, bordered boxes: job details 3 per row, qualities 4 per row, -10/+10 buttons and a 100-point total bar for the weights, + button for custom attributes, styled file button) -> POST /employer/intake
 frontend/brief.html          Generate, edit, approve brief/scorecard; create interview link
 frontend/interview.html      Candidate page: consent, chat interview, resume, delete my data
 frontend/dashboard.html      Ranked list (names hidden) + decision buttons
@@ -80,6 +80,7 @@ All employer pages send X-Employer-Token (from localStorage) through common.js. 
 
 4. BACKEND (method, path, input, output, handler)
 GET  /health                              none -> {"status":"ok"}                                  main.py
+GET  /                                    redirect to /app/index.html (so the bare server address opens the app)   main.py
 POST /employer/intake                     multipart form (+ optional custom_fields JSON [{name,value}], saved in conditions_json) + files -> {status:needs_info,questions} or {status:ok,role_id,files}   routes_employer.py / intake.py
 POST /employer/generate/{role_id}         none -> plan {brief, scorecard, approved:false}; 404, 400, 502                  routes_employer.py / scorecard.py
 GET  /employer/brief/{role_id}            -> plan (brief/scorecard null until generated)
@@ -139,7 +140,7 @@ Pipeline: pipeline.run_for_candidate -> consistency.run_consistency (flags with 
 Report:   dashboard.html -> GET /report -> scoring.summarize (weighted final over qualities with a score, coverage) + rank_key
           -> candidate.html -> decision (POST /decision) -> optional message draft -> employer approves and copies it
 Blind scoring: only redacted text (resume, answers) reaches any scoring LLM call; original text is shown to the employer only on the candidate page.
-clear_need (Q1) is not scored for candidates (the employer's approval covers it); the other six weights are re-scaled.
+clear_need (Q1) is not scored for candidates (the employer's approval covers it) and the intake form does not ask for it (weight counts as 0); the other eight weights are re-scaled. Roles saved before communication/collaboration existed load with those two filled in (weight 0, no evidence list).
 
 8. EXTERNAL SERVICES
 LLM: Superlinked SIE Serverless, OpenAI-style API, base https://api.superlinked.com/v1, model Qwen/Qwen3.8-27B-FP8. Used in backend/llm.py
@@ -166,3 +167,6 @@ Fixed because evals showed it: (1) redaction left a place name after a college n
 and a reason may only cite its own evidence.
 Not verified: pages in a real browser, Future AGI dashboard, Render deploy, picture reading with a real photo.
 Intake page redesign: boxes in a 3-per-row full-width grid, +10 button beside each quality weight (cap 100), + button to add custom job attributes (sent as custom_fields, stored in roles.conditions_json, read by brief generation). Not verified: custom attributes with a real LLM brief run, and the phone-size layout.
+Intake page, second pass: qualities in 4 columns, -10 and +10 buttons right of each weight, total bar capped at 100 points (front end only; the server still rescales weights), smoother Choose Files button, wider side space. NOTE: intake.html QUALITIES list was edited by hand to keys the backend does not know (see chat); not fixed yet.
+Eight qualities: added communication and collaboration (qualities.py, scorecard.py normalize_weights/load_plan, intake.py clarifying_questions, prompts generate_brief + extract_evidence, demo.py weights/evidence, intake.html list). Tests updated (356 total). demo/demo.db was NOT regenerated: it holds scores for the older six candidate qualities. Not verified: a real LLM run (brief, interview, scoring) with the two new qualities.
+Added GET / redirect to /app/index.html in main.py (the bare Render address showed Not Found).

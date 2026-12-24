@@ -27,7 +27,9 @@ Reply with only a JSON object in exactly this shape:
     "honesty": ["..."],
     "mindset": ["..."],
     "multitasking": ["..."],
-    "calm": ["..."]
+    "calm": ["..."],
+    "communication": ["..."],
+    "collaboration": ["..."]
   },
   "question_plan": {
     "BACKGROUND": ["..."],

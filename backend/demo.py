@@ -18,8 +18,8 @@ DEMO_CONDITIONS = {
     "pay_range": "Unpaid, with a certificate", "must_haves": "Good written English, reliable",
     "deal_breakers": "", "start_date": "",
 }
-DEMO_WEIGHTS = {"clear_need": 10, "skill": 30, "experience": 10, "honesty": 15,
-                "mindset": 15, "multitasking": 10, "calm": 10}
+DEMO_WEIGHTS = {"clear_need": 10, "skill": 25, "experience": 10, "honesty": 15,
+                "mindset": 10, "multitasking": 10, "calm": 10, "communication": 5, "collaboration": 5}
 
 DEMO_PLAN = {
     "brief": {
@@ -43,6 +43,10 @@ DEMO_PLAN = {
         "multitasking": ["Orders tasks by deadline and impact and explains why",
                          "Mentions asking for help or telling others early"],
         "calm": ["Stays steady when criticised or rushed", "Is honest about what cannot be done in time"],
+        "communication": ["Answers are clear, organised and easy to follow",
+                          "Explains a plan in simple steps"],
+        "collaboration": ["Mentions working with mentors, teammates or members",
+                          "Shares credit or asks others for help early"],
     },
     "question_plan": {
         "BACKGROUND": [

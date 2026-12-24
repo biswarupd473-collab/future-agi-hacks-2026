@@ -11,7 +11,7 @@ from backend import intake
 from backend.deps import get_db
 from backend.llm import LLMError
 from backend.main import app
-from backend.qualities import QUALITIES
+from backend.qualities import CANDIDATE_QUALITIES, QUALITIES
 from db.database import get_connection, list_rows
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
@@ -140,11 +140,11 @@ def test_questions_empty_when_everything_given():
 
 def test_questions_list_every_missing_item():
     questions = intake.clarifying_questions({}, {}, has_files=False)
-    # 7 missing text fields + one weight question per quality.
-    assert len(questions) == 7 + len(QUALITIES)
+    # 7 missing text fields + one weight question per candidate quality (clear_need is not asked).
+    assert len(questions) == 7 + len(CANDIDATE_QUALITIES)
     assert any("job title" in q for q in questions)
     assert any("pay range" in q for q in questions)
-    assert sum("how important" in q.lower() for q in questions) == len(QUALITIES)
+    assert sum("how important" in q.lower() for q in questions) == len(CANDIDATE_QUALITIES)
 
 
 def test_files_can_stand_in_for_description_and_must_haves():

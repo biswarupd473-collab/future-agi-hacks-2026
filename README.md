@@ -12,7 +12,7 @@ for each quality, and explains every score. **A person makes every final decisio
    (read by a vision model), PDFs or text, and says how much each quality matters. If something important is missing,
    the agent asks questions instead of guessing.
 2. **Brief and scorecard.** The agent writes a plain-language role brief (listing what it could not find as "unknowns")
-   and a scorecard: 7 qualities, weights, what good evidence looks like, and a fixed question plan. The employer edits and
+   and a scorecard: 8 candidate qualities (plus the employer approval), weights, what good evidence looks like, and a fixed question plan. The employer edits and
    **approves** it. Nothing continues until approved.
 3. **Private interview link.** Long random token, expiry time, maximum uses.
 4. **Interview.** The candidate gives consent, then a state machine asks the same questions of everyone

@@ -261,9 +261,11 @@ table .flag { font-size: 0.82rem; padding: 0.4rem 0.7rem; margin: 0 0 0.4rem; }
 /* the dashboard table needs more room */
 main.wide { max-width: 1180px; }
 
-/* ---------- intake page: full-width form made of bordered boxes, 3 per row ---------- */
-main.full { max-width: none; padding-left: 2.5rem; padding-right: 2.5rem; }
-.box-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; margin: 0.8rem 0; }
+/* ---------- intake page: full-width form made of bordered boxes with space on both sides ---------- */
+main.full { max-width: none; padding-left: 5rem; padding-right: 5rem; }
+.box-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem 2.5rem; margin: 0.8rem 0; }
+.box-grid.four { grid-template-columns: repeat(4, 1fr); gap: 1.5rem 2rem; }
+.box-grid.natural { align-items: start; }  /* each box keeps its own normal height */
 .box {
   display: flex; flex-direction: column; gap: 0.35rem;
   margin: 0; padding: 1rem 1.25rem;
@@ -273,20 +275,43 @@ main.full { max-width: none; padding-left: 2.5rem; padding-right: 2.5rem; }
 .box input[type="text"], .box input[type="number"], .box textarea { margin-top: 0; }
 .box textarea { flex: 1; }
 .box-title { font-weight: 600; color: var(--ink); }
-.weight-row { display: flex; align-items: center; gap: 0.6rem; }
-.weight-row input { width: 6rem; text-align: center; }
-/* the +10 and + buttons */
-.plus10 { margin: 0; padding: 0.35rem 0.9rem; background: var(--ink); color: #fff; box-shadow: 0 2px 0 #000; }
+.weight-row { display: flex; align-items: center; gap: 0.5rem; }
+.weight-row input { width: 4.5rem; text-align: center; }
+/* the -10, +10 and + buttons */
+.plus10, .minus10 { margin: 0; padding: 0.35rem 0.8rem; }
+.plus10 { background: var(--ink); color: #fff; box-shadow: 0 2px 0 #000; }
 .plus10:hover:not(:disabled) { background: var(--ink-soft); box-shadow: 0 3px 0 #000; }
+.minus10 { background: #fff; color: var(--ink); border: 1.5px solid var(--ink); box-shadow: none; }
+.minus10:hover:not(:disabled) { background: #f1eee3; box-shadow: none; }
 .add-attr { width: 2.6rem; height: 2.6rem; padding: 0; font-size: 1.6rem; line-height: 1; border-radius: 50%; }
+/* grand total bar for the quality weights (the highest total is 100) */
+.total-bar { margin: 0.8rem 0; }
+.total-bar progress { width: 100%; height: 1.1rem; appearance: none; border: 0; border-radius: 999px; background: #ece8da; overflow: hidden; }
+.total-bar progress::-webkit-progress-bar { background: #ece8da; border-radius: 999px; }
+.total-bar progress::-webkit-progress-value { background: var(--gold); border-radius: 999px; transition: width 0.25s; }
+.total-bar progress::-moz-progress-bar { background: var(--gold); border-radius: 999px; }
+.total-bar.full progress::-webkit-progress-value { background: var(--good); }
+.total-bar.full progress::-moz-progress-bar { background: var(--good); }
+.total-text { margin: 0.3rem 0 0; font-weight: 600; color: var(--ink); }
+/* smooth "Choose files" button */
+.box input[type="file"] { padding: 0.5rem; border: 2px dashed var(--line); border-radius: 10px; background: #fbf8ee; transition: border-color 0.15s, background 0.15s; }
+.box input[type="file"]:hover { border-color: var(--gold-dark); background: #fff8e3; }
+.box input[type="file"]::file-selector-button {
+  font: inherit; font-weight: 600; cursor: pointer; margin-right: 0.9rem; padding: 0.55rem 1.3rem;
+  color: var(--ink); background: var(--gold); border: 0; border-radius: 999px; box-shadow: 0 2px 0 var(--gold-dark);
+  transition: background 0.15s, transform 0.1s, box-shadow 0.1s;
+}
+.box input[type="file"]::file-selector-button:hover { background: #f7bf55; transform: translateY(-1px); box-shadow: 0 3px 0 var(--gold-dark); }
+.box input[type="file"]::file-selector-button:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--gold-dark); }
 .custom-box { position: relative; padding-right: 3rem; }
 .remove-attr {
   position: absolute; top: 0.6rem; right: 0.6rem; width: 1.9rem; height: 1.9rem; margin: 0; padding: 0;
   line-height: 1; font-size: 1.2rem; background: #fff; color: var(--bad); border: 1.5px solid var(--bad); box-shadow: none;
 }
 .remove-attr:hover:not(:disabled) { background: #fdecea; box-shadow: none; }
+@media (max-width: 1200px) { .box-grid.four { grid-template-columns: repeat(2, 1fr); } main.full { padding-left: 2.5rem; padding-right: 2.5rem; } }
 @media (max-width: 1000px) { .box-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 640px) {
-  .box-grid { grid-template-columns: 1fr; }
+  .box-grid, .box-grid.four { grid-template-columns: 1fr; }
   main.full { padding-left: 1rem; padding-right: 1rem; }
 }

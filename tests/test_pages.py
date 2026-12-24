@@ -64,3 +64,19 @@ def test_every_page_loads_the_shared_stylesheet_and_has_no_inline_styles():
         source = (FRONTEND / name).read_text(encoding="utf-8")
         assert '<link rel="stylesheet" href="/app/style.css">' in source, name
         assert "<style>" not in source, f"{name} still has an inline style block"
+
+
+def test_intake_page_has_weight_buttons_total_bar_and_custom_attribute_button():
+    """The intake page needs -10/+10 buttons, a 100-point total bar and the + button for custom attributes."""
+    source = (FRONTEND / "intake.html").read_text(encoding="utf-8")
+    for needle in ('"minus10"', '"plus10"', 'id="total-progress"', "TOTAL_POINTS = 100", 'id="add-attr"', "custom_fields"):
+        assert needle in source, needle
+
+
+def test_intake_page_quality_keys_match_the_backend():
+    """The form must offer exactly the candidate qualities the server accepts (clear_need is not asked)."""
+    from backend.qualities import CANDIDATE_QUALITIES
+    source = (FRONTEND / "intake.html").read_text(encoding="utf-8")
+    block = source.split("const QUALITIES = {", 1)[1].split("};", 1)[0]
+    keys = re.findall(r"(\w+):\s*\"", block)
+    assert sorted(keys) == sorted(CANDIDATE_QUALITIES)
