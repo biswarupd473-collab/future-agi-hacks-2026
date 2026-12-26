@@ -26,7 +26,8 @@
   const statusBox = document.getElementById("status");
   const WHY = { no_score: "No quality had enough evidence for a score",
     low_final: "The final score is under the review limit",
-    low_confidence: "Low confidence in", checker_rejected: "The checker rejected the score for" };
+    low_confidence: "Low confidence in", checker_rejected: "The checker rejected the score for",
+    unanswered: "Questions the candidate left unanswered:", must_have_missing: "No score for the must-have quality", must_have_low: "Low score for the must-have quality" };
   function why(code) {
     const [kind, quality] = code.split(":");
     return (WHY[kind] || kind) + (quality ? " " + quality : "");

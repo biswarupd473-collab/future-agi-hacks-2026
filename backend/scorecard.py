@@ -8,6 +8,7 @@ import sqlite3
 
 from pydantic import BaseModel, field_validator, model_validator
 
+from backend import realism
 from backend.llm import call_llm_json, load_prompt
 from backend.qualities import QUALITIES
 from backend.tracing import traced_step
@@ -164,11 +165,16 @@ def generate_for_role(conn: sqlite3.Connection, role_id: int) -> tuple[RoleBrief
     metrics = json.loads(role["metrics_json"] or "{}")
     weights = normalize_weights(metrics.get("weights", {}))
 
+    settings = realism.settings_for_role(conn, role_id)
+    twist = settings[realism.TWIST_KEY]
     with traced_step("generate_brief", role_id=role_id):
         plan = call_llm_json(
             load_prompt("generate_brief"),
             [{"role": "user", "content": _intake_for_prompt(conn, role)}],
             GeneratedPlan, timeout=GENERATION_TIMEOUT_SECONDS)
+    if twist:
+        # Added by the app, not the model, so every candidate gets exactly the employer's wording.
+        realism.add_twist(plan.question_plan, twist, settings[realism.LANGUAGE_KEY])
     try:
         scorecard = build_scorecard(plan, weights)
     except ValueError as error:

@@ -15,9 +15,9 @@ from backend.qualities import CANDIDATE_QUALITIES, QUALITIES
 from backend.tracing import traced_step
 from db.database import get_row, insert_row, list_rows, update_row
 
-KINDS = ("thank_you", "shortlist", "not_selected", "schedule")
+KINDS = ("thank_you", "shortlist", "not_selected", "schedule", "feedback")
 # These two kinds use fixed text from templates/ and need no LLM, so the wording is always kind and checked.
-TEMPLATE_KINDS = ("shortlist", "not_selected")
+TEMPLATE_KINDS = ("shortlist", "not_selected", "feedback")
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 DEFAULT_TIMELINE_DAYS = 7
 STRENGTHS_HEADING = "\nWhat stood out to us in your answers:\n"
@@ -45,6 +45,7 @@ FALLBACKS = {
                     "this time. We appreciated the effort you put in and wish you well.",
     "schedule": "Thank you for your interview. We would like to talk with you again. Please reply with a few times "
                 "that suit you.",
+    "feedback": "Thank you for completing the interview. A person on our team makes every decision.",
 }
 
 
@@ -92,6 +93,8 @@ def timeline_days() -> int:
 def _timeline_line(kind: str) -> str:
     """The sentence that tells the candidate when to expect to hear back."""
     days = timeline_days()
+    if kind == "feedback":
+        return ""  # a note about what was seen; the timeline sentences belong to decision messages
     if kind == "shortlist":
         return f"What happens next: we will contact you within {days} days to arrange the next step."
     return (f"We aim to answer every candidate within {days} days of the interview, "
@@ -118,9 +121,9 @@ def render_template(kind: str, name: str, role: str, strengths: list[str], gaps:
     Input: kind, candidate name, role title, strengths ("Quality: "quote""), gaps (quality names).
     Output: the message text. Only scores and their evidence are used, never flags.
     If the quotes make the text unsafe (for example the word "points" or a banned topic), the quotes are
-    dropped and only the quality names are kept. Gaps are only listed in a rejection.
+    dropped and only the quality names are kept. Gaps are listed only in a rejection or a feedback note.
     """
-    use_gaps = gaps if kind == "not_selected" else []
+    use_gaps = gaps if kind in ("not_selected", "feedback") else []
     body = _fill(kind, name, role, strengths, use_gaps)
     if not _check_body(body):
         names_only = [s.split(":")[0] for s in strengths]
@@ -133,7 +136,7 @@ def render_template(kind: str, name: str, role: str, strengths: list[str], gaps:
 def draft_message(conn: sqlite3.Connection, candidate_id: int, kind: str, details: str = "") -> dict:
     """Write a draft message and save it with status "draft".
 
-    Input: candidate id, kind (thank_you, shortlist, not_selected, schedule), optional details
+    Input: candidate id, kind (thank_you, shortlist, not_selected, schedule, feedback), optional details
         (for scheduling: available times).
     Output: the saved message row.
     Errors: MessageError for unknown candidate or kind, over-long details, or when "shortlist"/"not_selected"
@@ -147,6 +150,8 @@ def draft_message(conn: sqlite3.Connection, candidate_id: int, kind: str, detail
         raise MessageError("bad_input", f"kind must be one of: {', '.join(KINDS)}.")
     if len(details) > MAX_DETAILS_CHARS:
         raise MessageError("bad_input", f"Details must be under {MAX_DETAILS_CHARS} characters.")
+    if kind == "feedback" and candidate["status"] != "scored":
+        raise MessageError("state", "The feedback note can be drafted once the interview is scored.")
     needed = REQUIRED_DECISION.get(kind)
     decisions = list_rows(conn, "decisions", candidate_id=candidate_id)
     if needed and (not decisions or decisions[-1]["decision"] != needed):

@@ -173,3 +173,27 @@ def test_ranked_list_and_candidate_page_show_the_open_review(client, conn, role_
     assert client.get(f"/report/{role_id}").json()["candidates"][0]["review_open"] is True
     page = client.get(f"/report/{role_id}/{cid}").json()
     assert page["review"]["reasons"] == ["low_final"] and "reasons_json" not in page["review"]
+
+# ---- must-have qualities ----
+def test_must_have_missing_and_low_give_reasons_even_when_the_final_is_good():
+    scores = [row("skill", 4.5), row("calm", None, None, "n/a"), row("honesty", 2.0)]
+    reasons = review.review_reasons(scores, summary(4.0), 2.5, ["calm", "honesty", "skill", "mindset"])
+    assert reasons == ["must_have_missing:calm", "must_have_low:honesty", "must_have_missing:mindset"]
+
+
+def test_must_have_at_the_limit_is_fine_and_no_must_haves_changes_nothing():
+    assert review.review_reasons([row("skill", 2.5)], summary(4.0), 2.5, ["skill"]) == []
+    assert review.review_reasons([row("skill", 1.0)], summary(4.0), 2.5) == []
+
+
+def test_missing_must_have_queues_a_strong_candidate_but_never_rejects(conn, role_id):
+    update_row(conn, "roles", role_id, {"conditions_json": json.dumps({"must_have_qualities": "calm"})})
+    cid = add_candidate(conn, role_id, skill=4.5)
+    item = review.evaluate(conn, cid)
+    assert json.loads(item["reasons_json"]) == ["must_have_missing:calm"] and item["status"] == "open"
+    assert list_rows(conn, "decisions") == []
+
+
+def test_candidate_without_the_must_have_problem_is_not_queued(conn, role_id):
+    update_row(conn, "roles", role_id, {"conditions_json": json.dumps({"must_have_qualities": "skill"})})
+    assert review.evaluate(conn, add_candidate(conn, role_id, skill=4.5)) is None

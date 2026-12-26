@@ -111,7 +111,7 @@ CREATE TABLE IF NOT EXISTS decisions (
 CREATE TABLE IF NOT EXISTS messages (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     candidate_id INTEGER NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
-    kind         TEXT NOT NULL CHECK (kind IN ('thank_you', 'shortlist', 'not_selected', 'schedule')),
+    kind         TEXT NOT NULL CHECK (kind IN ('thank_you', 'shortlist', 'not_selected', 'schedule', 'feedback')),
     body         TEXT NOT NULL,
     status       TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved')),
     created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -208,6 +208,48 @@ CREATE TABLE IF NOT EXISTS background_checks (
     created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   TEXT
 );
+-- Where a shortlisted candidate is in the process, recorded by a person (see backend/stages.py). decision_id ties
+-- the mark to the shortlist decision it was made under, so a later decision starts the path again.
+CREATE TABLE IF NOT EXISTS candidate_stages (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_id INTEGER NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+    stage        TEXT NOT NULL CHECK (stage IN ('conversation', 'offer')),
+    decision_id  INTEGER NOT NULL,
+    by_human     TEXT NOT NULL,
+    time         TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+-- How a hire went, recorded by a person after an offer (backend/outcomes.py). Used only to compare with the agent's scores.
+CREATE TABLE IF NOT EXISTS candidate_outcomes (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_id INTEGER NOT NULL UNIQUE REFERENCES candidates(id) ON DELETE CASCADE,
+    outcome      TEXT NOT NULL CHECK (outcome IN ('good', 'mixed', 'poor')),
+    by_human     TEXT NOT NULL,
+    updated_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+-- One strong and one weak example answer per quality, written or chosen by the employer (backend/references.py).
+-- The scorer sees them as a yardstick only. Redacted text, deleted with the role.
+CREATE TABLE IF NOT EXISTS reference_answers (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    role_id     INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    quality     TEXT NOT NULL,
+    level       TEXT NOT NULL CHECK (level IN ('strong', 'weak')),
+    answer_text TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (role_id, quality, level)
+);
+-- Sample answers the employer scored by hand, to compare with the agent's scorer (backend/calibration.py).
+-- Holds redacted sample text only, no real candidate data. Deleted with the role.
+CREATE TABLE IF NOT EXISTS calibration_samples (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    role_id      INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    quality      TEXT NOT NULL,
+    answer_text  TEXT NOT NULL,
+    human_score  REAL NOT NULL CHECK (human_score >= 0 AND human_score <= 5),
+    agent_score  REAL CHECK (agent_score IS NULL OR (agent_score >= 0 AND agent_score <= 5)),
+    agent_reason TEXT,
+    scored       INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -222,6 +264,20 @@ MIGRATIONS = [
 ]
 
 
+def _allow_feedback_messages(conn: sqlite3.Connection) -> None:
+    """Let an older database accept message kind "feedback". SQLite cannot change a CHECK in place, so the
+    table is rebuilt with the same columns and rows. Nothing happens if the table already allows it."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'messages'").fetchone()
+    if row is None or "'feedback'" in row["sql"]:
+        return
+    new_sql = row["sql"].replace("'schedule')", "'schedule', 'feedback')")
+    if new_sql == row["sql"]:
+        return  # a shape we do not know: leave it alone rather than guess
+    conn.execute("ALTER TABLE messages RENAME TO messages_old")
+    conn.execute(new_sql)
+    conn.execute("INSERT INTO messages SELECT * FROM messages_old")
+    conn.execute("DROP TABLE messages_old")
+    conn.commit()
 def _migrate(conn: sqlite3.Connection) -> None:
     """Add columns that an older database file does not have yet (CREATE TABLE IF NOT EXISTS skips them)."""
     for table, column, kind in MIGRATIONS:
@@ -229,6 +285,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
         if column not in existing:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
     conn.commit()
+    _allow_feedback_messages(conn)
 
 
 def get_connection(db_path=DEFAULT_DB_PATH) -> sqlite3.Connection:

@@ -8,6 +8,10 @@ Rules:
 - Write in plain, simple language.
 - Questions must be the same for every candidate and must test what the job needs. Never ask about or rely on age, gender, religion, marriage, family, children, caste, nationality, photos, or college or university name.
 - "good_evidence" lists what real evidence of that quality looks like for THIS job (things a candidate might say or do), 2 to 4 items each.
+- If the conditions contain "real_task", it is one real problem from this job. Build the SKILL_TASK and the SITUATIONS questions around it, using only the facts it states. Do not add details, numbers, names or tools it does not mention. Every candidate gets the same questions. If it is too thin to build a question from, say so in "unknowns".
+- If the conditions contain "materials", the candidate can read that text during the interview. Write at least one SKILL_TASK question that can only be answered by reading it, and use only facts the text states. Do not repeat the whole text in the question.
+- If the conditions contain "scenario_twist", the app adds it as the last MULTITASK question. Do not write a question for it yourself.
+- If the conditions contain "interview_language", write every question in "question_plan" in that language, in simple words, because candidates will answer in it. Keep the JSON keys, "good_evidence" and the brief in English.
 - The SKILL_TASK must be a small job-like task a candidate can answer in writing in about 5 minutes. MULTITASK must give several small parts at once to see how the candidate prioritises.
 
 Reply with only a JSON object in exactly this shape:

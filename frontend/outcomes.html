@@ -1,0 +1,70 @@
+<!-- outcomes.html
+     Employer page that compares the agent's scores with how hired people actually did. Open as outcomes.html?role=<id>.
+     Outcomes are recorded on each candidate's page after you mark an offer. It exists as the only real check that the
+     scores mean something. It changes no score and no decision. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hiring outcomes - AI Hiring Agent</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23101a33%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%277%27 fill=%27%23f2b134%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app/style.css">
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="/app/index.html">AI Hiring Agent</a><span class="topbar-tag">Evidence first. A person decides.</span></div></header>
+<main class="page wide">
+  <h1>Hiring outcomes</h1>
+  <p id="status" class="note">Loading...</p>
+  <p class="hint">After you mark an offer on a candidate's page, record how that hire went. This page then shows whether people the
+    agent scored higher did better. It needs at least 5 scored hires before it says anything.</p>
+  <div id="summary"></div>
+  <table id="table" hidden>
+    <thead><tr><th>Candidate</th><th>Agent score (0-100)</th><th>How the hire went</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</main>
+<script src="/app/common.js"></script>
+<script>
+  const roleId = new URLSearchParams(location.search).get("role");
+  const statusBox = document.getElementById("status");
+  const OUTCOME = { good: "Went well", mixed: "Mixed", poor: "Did not go well" };
+  const VERDICT = {
+    too_few: "Too few scored hires to say anything yet.",
+    agrees: "The agent's ranking lined up with how the hires went.",
+    weak: "There is a weak link between the agent's scores and how the hires went.",
+    does_not_agree: "The agent's scores did not line up with how the hires went. Look at which qualities mattered on the job." };
+
+  function render(data) {
+    const summary = document.getElementById("summary");
+    summary.replaceChildren();
+    const box = h("div", null, "card");
+    box.appendChild(h("strong", VERDICT[data.verdict]));
+    box.appendChild(h("p", data.n_hires + " hire(s) recorded, " + data.n_compared + " with a score (at least " + data.min_hires + " needed)." +
+      (data.rank_correlation === null ? "" : " Rank correlation: " + data.rank_correlation + " (1 means the ranking matched perfectly, 0 means no link).")));
+    Object.entries(data.mean_score_by_outcome).forEach(([name, mean]) =>
+      box.appendChild(h("p", "Average agent score of hires who " + (OUTCOME[name] || name).toLowerCase() + ": " + mean, "hint")));
+    box.appendChild(h("p", data.note, "hint"));
+    summary.appendChild(box);
+    const rows = document.getElementById("rows");
+    rows.replaceChildren();
+    data.hires.forEach((hire) => {
+      const tr = document.createElement("tr");
+      const name = h("td"); const link = h("a", hire.label);
+      link.href = `/app/candidate.html?role=${roleId}&candidate=${hire.candidate_id}`;
+      name.appendChild(link);
+      tr.append(name, h("td", hire.final_percent === null ? "INSUFFICIENT EVIDENCE" : hire.final_percent), h("td", OUTCOME[hire.outcome] || hire.outcome));
+      rows.appendChild(tr);
+    });
+    document.getElementById("table").hidden = data.hires.length === 0;
+  }
+
+  async function load() {
+    if (!roleId) { statusBox.className = "error"; statusBox.textContent = "Open as outcomes.html?role=<id>."; return; }
+    try { render(await employerJson(`/report/${roleId}/outcomes`)); statusBox.textContent = ""; }
+    catch (error) { statusBox.className = "error"; statusBox.textContent = error.message; }
+  }
+  load();
+</script>
+</body>
+</html>

@@ -272,3 +272,45 @@ def test_intake_refuses_bad_custom_attributes_and_saves_nothing(client, conn):
     response = post(client, form={**GOOD_FORM, "custom_fields": custom})
     assert response.status_code == 400
     assert list_rows(conn, "roles") == []
+
+# ---- real task from the employer ----
+def test_clean_real_task_blank_trims_and_removes_contact_details():
+    assert intake.clean_real_task("   ", 100) == ""
+    assert intake.clean_real_task(None, 100) == ""
+    cleaned = intake.clean_real_task("  Customer wrote from ravi@example.com about a late order.  ", 100)
+    assert "ravi@example.com" not in cleaned and cleaned.startswith("Customer wrote")
+
+
+def test_clean_real_task_too_long_is_refused():
+    with pytest.raises(intake.IntakeError):
+        intake.clean_real_task("x" * 101, 100)
+
+
+def test_intake_saves_real_task_in_conditions_and_prompt_text(client, conn):
+    from backend import scorecard
+    body = post(client, form={**GOOD_FORM, "real_task": "A client moved the deadline up two days. Mail ravi@example.com"}).json()
+    conditions = json.loads(list_rows(conn, "roles")[0]["conditions_json"])
+    assert "deadline" in conditions["real_task"] and "ravi@example.com" not in conditions["real_task"]
+    role = list_rows(conn, "roles")[0]
+    assert "client moved the deadline" in scorecard._intake_for_prompt(conn, role)
+    assert body["status"] == "ok"
+
+
+def test_intake_without_real_task_keeps_conditions_unchanged(client, conn):
+    post(client)
+    assert "real_task" not in json.loads(list_rows(conn, "roles")[0]["conditions_json"])
+
+
+def test_real_task_too_long_is_a_400_and_saves_nothing(client, conn):
+    response = post(client, form={**GOOD_FORM, "real_task": "x" * 5001})
+    assert response.status_code == 400 and list_rows(conn, "roles") == []
+
+
+def test_custom_attribute_cannot_overwrite_the_real_task(client):
+    custom = json.dumps([{"name": "real_task", "value": "fake"}])
+    assert post(client, form={**GOOD_FORM, "custom_fields": custom}).status_code == 400
+
+
+def test_brief_prompt_tells_the_model_to_use_the_real_task():
+    from backend.llm import load_prompt
+    assert "real_task" in load_prompt("generate_brief")

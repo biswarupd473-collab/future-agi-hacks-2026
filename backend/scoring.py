@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, field_validator
 
-from backend import audit, scorecard
+from backend import audit, realism, references, scorecard
 from backend.interview import redacted_turns
 from backend.llm import call_llm_json, load_prompt
 from backend.qualities import CANDIDATE_QUALITIES, QUALITIES
@@ -119,6 +119,12 @@ def run_scorer(plan: dict, title: str, evidence: dict[str, list[dict]]) -> list[
             "good_evidence": card["qualities"][quality]["good_evidence"],
             "evidence": [{"id": e["id"], "quote": e["quote"], "turn": e["turn_no"], "strength": e["strength"]}
                          for e in rows]}}}
+        if plan.get("language"):
+            payload["answer_language"] = plan["language"]
+        # The employer's own strong and weak examples (if saved) set the standard for this quality.
+        examples = plan.get("references", {}).get(quality)
+        if examples:
+            payload["qualities"][quality]["reference_examples"] = examples
         with traced_step("scorer", quality=quality):
             result = call_llm_json(load_prompt("score"),
                                    [{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
@@ -150,6 +156,8 @@ def score_candidate(conn: sqlite3.Connection, candidate_id: int) -> list[dict]:
     """
     candidate = get_row(conn, "candidates", candidate_id)
     plan = scorecard.load_plan(conn, candidate["role_id"])
+    plan["references"] = references.by_quality(conn, candidate["role_id"])
+    plan["language"] = realism.language_for_role(conn, candidate["role_id"])
     evidence = valid_evidence(conn, candidate)
 
     results = {q: _insufficient(q, "No evidence was collected for this quality.")
@@ -193,7 +201,8 @@ def score_candidate(conn: sqlite3.Connection, candidate_id: int) -> list[dict]:
     audit.record(
         conn, actor="agent", action="score", role_id=candidate["role_id"], candidate_id=candidate_id,
         prompts=("score", "check"),
-        inputs={q: [[e["id"], e["quote"], e["strength"]] for e in rows] for q, rows in evidence.items()},
+        inputs={**{q: [[e["id"], e["quote"], e["strength"]] for e in rows] for q, rows in evidence.items()},
+                "reference_examples": plan["references"]},
         output={"scores": [{"quality": r["quality"], "score": r["score"], "confidence": r["confidence"],
                             "checker": r["checker_status"], "evidence_ids": r["evidence_ids"]} for r in saved]})
     return saved

@@ -7,7 +7,7 @@ import sqlite3
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import ValidationError
 
-from backend import intake, links, scorecard
+from backend import intake, links, realism, scorecard
 from backend.deps import get_db, require_employer
 from backend.links import LinkError, create_link
 from backend.llm import LLMError
@@ -35,6 +35,14 @@ def employer_intake(
     custom_fields: str = Form(""),
     channel: str = Form("text"),
     physical_requirement: str = Form(""),
+    real_task: str = Form(""),
+    seniority: str = Form(""),
+    scenario_twist: str = Form(""),
+    materials: str = Form(""),
+    must_have_qualities: str = Form(""),
+    candidate_qa: str = Form(""),
+    interview_minutes: str = Form(""),
+    interview_language: str = Form(""),
     files: list[UploadFile] = File(default=[]),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> dict:
@@ -43,7 +51,17 @@ def employer_intake(
     Input (multipart form): job fields, weights as JSON ({"skill": 30, ...}), optional custom_fields as JSON
         ([{"name": "Dress code", "value": "Smart casual"}]; saved with the job conditions), channel ("text" or
         "voice": "voice" turns on dictation and read-aloud in the candidate's browser), physical_requirement (optional
-        text, only if the job really needs it; it makes the candidate page offer optional height and weight), and files.
+        text, only if the job really needs it; it makes the candidate page offer optional height and weight),
+        real_task (optional: one real problem from the job; emails and phone numbers are removed; the brief builder
+        builds the skill task and situation questions around it), seniority ("fresher", "junior" or "senior": how deep
+        follow-ups go), scenario_twist (optional: a sudden change, added as the last multitask question for every
+        candidate), materials (optional text the candidate can read during the interview; skill-task questions are
+        written about it), must_have_qualities (optional JSON list of quality keys; a candidate with no score or a score
+        under the review limit for one of them is queued for a person, never rejected), candidate_qa ("1" lets candidates ask
+        about pay, hours, location and start date; answers come only from these intake fields), interview_minutes (10 to
+        60, default 30), interview_language (a language name such as "Hindi"; the questions are written and answered in it; default
+        English; the blind-screening rules were built for English, so other languages are redacted less completely),
+        and files. Each is saved only when given.
     Output: {"status": "needs_info", "questions": [...]} if something important is missing
         (nothing is saved), else {"status": "ok", "role_id": n, "files": [...]}.
     Errors: HTTP 400 with a readable message for bad files, weights or over-long fields.
@@ -63,7 +81,16 @@ def employer_intake(
             if len(value) > MAX_FIELD_CHARS:
                 raise intake.IntakeError(f"'{name}' is too long (limit {MAX_FIELD_CHARS} characters).")
         parsed_weights = intake.parse_weights(weights)
-        extra = intake.parse_custom_fields(custom_fields, {k.lower() for k in fields}, MAX_FIELD_CHARS)
+        extra = intake.parse_custom_fields(
+            custom_fields, {k.lower() for k in fields} | {intake.REAL_TASK_KEY} | realism.RESERVED_KEYS, MAX_FIELD_CHARS)
+        task = intake.clean_real_task(real_task, MAX_FIELD_CHARS)
+        realistic = {realism.SENIORITY_KEY: realism.clean_seniority(seniority),
+                     realism.TWIST_KEY: realism.clean_twist(scenario_twist),
+                     realism.MATERIALS_KEY: realism.clean_materials(materials),
+                     realism.MUST_HAVE_KEY: realism.clean_must_have_qualities(must_have_qualities),
+                     realism.QA_KEY: realism.clean_candidate_qa(candidate_qa),
+                     realism.MINUTES_KEY: realism.clean_interview_minutes(interview_minutes),
+                     realism.LANGUAGE_KEY: realism.clean_interview_language(interview_language)}
 
         # Browsers send an empty part when no file was chosen; ignore those.
         uploads = [f for f in files if f.filename]
@@ -86,7 +113,10 @@ def employer_intake(
 
     role_id = create_role(
         conn, title,
-        conditions={**{k: v.strip() for k, v in fields.items() if k not in ("title", "success_measures")}, **extra},
+        conditions={**{k: v.strip() for k, v in fields.items() if k not in ("title", "success_measures")}, **extra,
+                    # Saved only when given, so roles without a real task look exactly as before.
+                    **({intake.REAL_TASK_KEY: task} if task else {}),
+                    **{key: value for key, value in realistic.items() if value}},
         metrics={"success_measures": success_measures.strip(), "weights": parsed_weights})
     update_row(conn, "roles", role_id, {"channel": channel, "physical_requirement": physical_requirement.strip() or None})
     saved = []

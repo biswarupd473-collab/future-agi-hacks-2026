@@ -18,8 +18,13 @@
   <p id="status" class="note">Loading...</p>
   <p class="hint">Scores come only from evidence quotes. A quality without enough evidence says so and is not counted as 0.
     Names are hidden in this list. The final decision is always yours.</p>
+  <p><a id="outcomes-link" href="#">How did our hires do? Compare with the agent's scores</a></p>
+  <div id="unfinished" class="flag" hidden>
+    <span id="unfinished-text"></span>
+    <button id="close-abandoned">Close and score these interviews</button>
+  </div>
   <table id="table" hidden>
-    <thead><tr><th>#</th><th>Candidate</th><th>Score (0-100)</th><th>Coverage</th><th>Confidence</th><th>Flags</th><th>Your decision</th></tr></thead>
+    <thead><tr><th>#</th><th>Candidate</th><th>Score (0-100)</th><th>Coverage</th><th>Confidence</th><th>Flags</th><th>Stage</th><th>Your decision</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
 </main>
@@ -61,6 +66,7 @@
       const flags = h("td");
       c.flags.forEach((f) => flags.appendChild(h("div", f.type.replace("_", " ") + ": " + f.note, "flag")));
       tr.appendChild(flags);
+      tr.appendChild(h("td", c.stage_label));
       const decision = h("td");
       if (c.decision) decision.appendChild(h("div", c.decision.replace("_", " "), "decision"));
       [["shortlist", "Shortlist"], ["ask_more", "Ask more"], ["reject", "Reject"]].forEach(([value, label]) => {
@@ -71,6 +77,10 @@
       tr.appendChild(decision);
       rows.appendChild(tr);
     });
+    const open = data.unfinished || { started: 0, past_deadline: 0, never_answered: 0 };
+    document.getElementById("unfinished").hidden = open.past_deadline === 0;
+    document.getElementById("unfinished-text").textContent = open.past_deadline + " interview(s) were left unfinished and are past the time limit. "
+      + "Closing them scores what the candidate said so far. Nobody is rejected." + (open.started > open.past_deadline ? " " + (open.started - open.past_deadline) + " more are still in progress." : "");
     document.getElementById("table").hidden = data.candidates.length === 0;
     statusBox.className = "note";
     statusBox.textContent = data.candidates.length ? "" : "No finished interviews yet.";
@@ -81,6 +91,14 @@
     try { render(await employerJson(`/report/${roleId}`)); }
     catch (error) { statusBox.className = "error"; statusBox.textContent = error.message; }
   }
+  document.getElementById("close-abandoned").onclick = async () => {
+    try {
+      const result = await employerJson(`/report/${roleId}/close-abandoned`, { method: "POST" });
+      statusBox.className = "note";
+      statusBox.textContent = result.closed.length + " interview(s) closed. Scoring runs in the background; reload in a minute.";
+    } catch (error) { statusBox.className = "error"; statusBox.textContent = error.message; }
+  };
+  if (roleId) document.getElementById("outcomes-link").href = `/app/outcomes.html?role=${roleId}`;
   load();
 </script>
 </body>

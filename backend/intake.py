@@ -14,6 +14,7 @@ from pypdf import PdfReader
 
 from backend.llm import LLMError, call_llm_json, load_prompt
 from backend.qualities import QUALITIES
+from backend.redaction import redact
 from backend.tracing import traced_step
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -225,3 +226,18 @@ def clarifying_questions(fields: dict, weights: dict, has_files: bool) -> list[s
         if key != "clear_need" and key not in weights:
             questions.append(f"How important is '{label}' from 0 (not at all) to 100 (most important)?")
     return questions
+
+# Key under which the employer's real task is saved inside roles.conditions_json.
+REAL_TASK_KEY = "real_task"
+
+
+def clean_real_task(raw: str, max_chars: int) -> str:
+    """Check and clean the optional real task the employer pastes (a real problem from their work).
+    Input: the text and the length limit. Output: the text with emails, phone numbers and similar details
+    removed (the questions are shown to every candidate, and a pasted complaint can hold customer details),
+    or "" if blank. Errors: IntakeError if it is too long.
+    """
+    text = (raw or "").strip()
+    if len(text) > max_chars:
+        raise IntakeError(f"'real_task' is too long (limit {max_chars} characters).")
+    return redact(text, first_line_name=False).text if text else ""

@@ -14,7 +14,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from backend import adaptive, audit, background_check, consent, documents, memory, scorecard, verify_github, voluntary
+from backend import (adaptive, audit, background_check, consent, documents, memory, realism, scorecard,
+                     verify_github, voluntary)
 from backend.links import LinkError, consume_use
 from backend.llm import LLMError, call_llm, call_llm_json, load_prompt
 from backend.qualities import CANDIDATE_QUALITIES, STATE_QUALITIES
@@ -106,13 +107,13 @@ def _add_turn(conn: sqlite3.Connection, candidate_id: int, state: str, speaker: 
     return turn_no
 
 
-def _deadline(candidate: dict) -> datetime:
-    return datetime.fromisoformat(candidate["started_at"]) + timedelta(minutes=INTERVIEW_MINUTES)
+def _deadline(candidate: dict, minutes: int = INTERVIEW_MINUTES) -> datetime:
+    return datetime.fromisoformat(candidate["started_at"]) + timedelta(minutes=minutes)
 
 
-def minutes_left(candidate: dict, now: datetime | None = None) -> int:
-    """Whole minutes left in the interview (0 when time is up)."""
-    seconds = (_deadline(candidate) - (now or _now())).total_seconds()
+def minutes_left(candidate: dict, now: datetime | None = None, minutes: int = INTERVIEW_MINUTES) -> int:
+    """Whole minutes left in the interview (0 when time is up). minutes is the role's interview length."""
+    seconds = (_deadline(candidate, minutes) - (now or _now())).total_seconds()
     return max(0, int(seconds // 60))
 
 
@@ -195,9 +196,13 @@ def view(conn: sqlite3.Connection, candidate_id: int, message: str = "") -> dict
         "state": "DONE" if done else _progress(candidate).get("state"),
         "question": None if done else (last_agent["text"] if last_agent else None),
         "message": message or (CLOSING_MESSAGE if done else ""),
-        "minutes_left": 0 if done else minutes_left(candidate),
+        "minutes_left": 0 if done else minutes_left(candidate, minutes=realism.minutes_for_role(conn, candidate["role_id"])),
         "channel": role_channel(conn, candidate["role_id"]),
         "voluntary": voluntary.options(get_row(conn, "roles", candidate["role_id"])),
+        # Reading material the employer wants candidates to use (None when the role has none).
+        "materials": realism.settings_for_role(conn, candidate["role_id"])[realism.MATERIALS_KEY],
+        "qa_enabled": realism.candidate_qa_enabled(conn, candidate["role_id"]),
+        "language": realism.language_for_role(conn, candidate["role_id"]),
         "documents_enabled": documents.enabled(),
         "background_check_waiting": background_check.enabled() and background_check.waiting_for_candidate(conn, candidate_id),
         "transcript": [{"speaker": t["speaker"], "text": t["text"]} for t in turns],
@@ -236,6 +241,8 @@ def extract_evidence(plan: dict, state: str, question: str, redacted_answer: str
         "good_evidence": {q: card["qualities"][q]["good_evidence"] for q in CANDIDATE_QUALITIES},
         "question": question, "answer": redacted_answer,
     }
+    if plan.get("language"):
+        context["answer_language"] = plan["language"]
     with traced_step("extract_evidence", state=state):
         result = call_llm_json(load_prompt("extract_evidence"),
                                [{"role": "user", "content": json.dumps(context, ensure_ascii=False)}],
@@ -254,6 +261,12 @@ def make_followup(conn: sqlite3.Connection, candidate: dict, thin: list[str], la
     try:
         system = (memory.build_system_prompt(conn, candidate["role_id"], query=last_answer, knowledge_limit=3000)
                   + "\n\n" + load_prompt("followup"))
+        settings = realism.settings_for_role(conn, candidate["role_id"])
+        hint = realism.seniority_hint(settings[realism.SENIORITY_KEY])
+        if hint:
+            system += "\n" + hint
+        if settings[realism.LANGUAGE_KEY]:
+            system += f"\nWrite the follow-up question in {settings[realism.LANGUAGE_KEY]}, the language of this interview."
         window = memory.build_conversation_messages(
             redacted_turns(conn, candidate), _progress(candidate).get("summary", ""))
         window.append({"role": "user", "content": f"Ask a follow-up about: {', '.join(thin)}"})
@@ -289,10 +302,11 @@ def _adaptive_followup(conn: sqlite3.Connection, candidate: dict, progress: dict
     Output: the question text, or None when the flag is off or the bank has nothing unused (the normal follow-up is used).
     The choice is written to the audit log by id and level only.
     """
-    if not adaptive.enabled():
-        return None
+    if not adaptive.enabled() or realism.language_for_role(conn, candidate["role_id"]):
+        return None  # the question bank is English only, so other languages use the normal follow-up
     asked = progress.setdefault("asked_followups", [])
-    picked = adaptive.pick_followup(quality, progress.get("last_strengths", []), asked)
+    picked = adaptive.pick_followup(quality, progress.get("last_strengths", []), asked,
+                                    seniority=realism.settings_for_role(conn, candidate["role_id"])[realism.SENIORITY_KEY])
     if picked is None:
         return None
     asked.append(picked["id"])
@@ -311,7 +325,7 @@ def _advance(conn: sqlite3.Connection, candidate: dict, progress: dict, plan: di
     """
     cid, state = candidate["id"], progress["state"]
     questions = plan["scorecard"]["question_plan"]
-    if now >= _deadline(candidate):
+    if now >= _deadline(candidate, realism.minutes_for_role(conn, candidate["role_id"])):
         return _finish(conn, cid, progress)
 
     progress["repeat_used"] = False
@@ -352,10 +366,11 @@ def _update_summary(conn: sqlite3.Connection, candidate: dict, progress: dict) -
 
 
 def handle_answer(conn: sqlite3.Connection, candidate_id: int, answer: str = "",
-                  retry: bool = False, now: datetime | None = None) -> dict:
+                  retry: bool = False, now: datetime | None = None, skip: bool = False) -> dict:
     """Process one answer and return the next view.
 
-    Input: candidate id, the answer text, retry=True to re-process a saved answer after an LLM failure.
+    Input: candidate id, the answer text, retry=True to re-process a saved answer after an LLM failure, skip=True when
+        the candidate says they cannot answer (recorded as "no answer" and flagged for the employer).
     Output: the view (next question, or done=True with the closing message).
     Errors: InterviewError: finished, bad_input (too long), retry_needed (LLM failed; the answer is saved).
     The answer is saved BEFORE any LLM call, so a failure never loses it.
@@ -366,6 +381,7 @@ def handle_answer(conn: sqlite3.Connection, candidate_id: int, answer: str = "",
         raise InterviewError("finished", "This interview is finished.")
     progress = _progress(candidate)
     plan = scorecard.load_plan(conn, candidate["role_id"])
+    plan["language"] = realism.language_for_role(conn, candidate["role_id"])
     state = progress["state"]
 
     turns = _turns(conn, candidate_id)
@@ -377,6 +393,8 @@ def handle_answer(conn: sqlite3.Connection, candidate_id: int, answer: str = "",
     else:
         if retry:
             raise InterviewError("bad_input", "There is nothing to retry.")
+        if skip:
+            return _record_no_answer(conn, candidate, progress, plan, now)
         answer = (answer or "").strip()
         if len(answer) > MAX_ANSWER_CHARS:
             raise InterviewError("bad_input", f"Please keep your answer under {MAX_ANSWER_CHARS} characters.")
@@ -412,7 +430,18 @@ def _empty_answer(conn, candidate, progress, plan, now) -> dict:
         progress["repeat_used"] = True
         _save_progress(conn, candidate["id"], progress)
         return {**view(conn, candidate["id"]), "message": EMPTY_REPLY}
-    _add_turn(conn, candidate["id"], progress["state"], "candidate", "(no answer)")
+    return _record_no_answer(conn, candidate, progress, plan, now)
+
+
+def _record_no_answer(conn, candidate, progress, plan, now) -> dict:
+    """The candidate could not or would not answer: save "(no answer)", flag it for the employer, and move on.
+    This counts against the candidate (it is shown and can open a review), unlike a network or provider error,
+    which never reaches this function. The score is not set to 0: that quality simply has no evidence."""
+    turns = _turns(conn, candidate["id"])
+    question = next((t["text"] for t in reversed(turns) if t["speaker"] == "agent"), "")
+    turn_no = _add_turn(conn, candidate["id"], progress["state"], "candidate", "(no answer)")
+    insert_row(conn, "flags", {"candidate_id": candidate["id"], "type": "no_answer", "note": json.dumps(
+        {"note": "The candidate did not answer this question: " + question[:200], "turn_no": turn_no})})
     return _advance(conn, candidate, progress, plan, "", now, allow_followup=False)
 
 
@@ -425,3 +454,47 @@ def _injection_attempt(conn, candidate, progress, plan, answer, turn_no, now) ->
         _save_progress(conn, candidate["id"], progress)
         return {**view(conn, candidate["id"]), "message": INJECTION_REPLY}
     return _advance(conn, candidate, progress, plan, "", now, allow_followup=False)
+
+# ---------- interviews that were left unfinished ----------
+def unfinished(conn: sqlite3.Connection, role_id: int, now: datetime | None = None) -> dict:
+    """Interviews of a role that are still "in_progress" and have at least one answer.
+    Output: {"started": n, "past_deadline": n, "never_answered": n}. "past_deadline" ones can be closed and scored
+    (the candidate left and the time limit has passed); "never_answered" ones have nothing to score and are left alone.
+    """
+    now = now or _now()
+    minutes = realism.minutes_for_role(conn, role_id)
+    counts = {"started": 0, "past_deadline": 0, "never_answered": 0}
+    for candidate in list_rows(conn, "candidates", role_id=role_id):
+        if candidate["status"] != "in_progress" or not candidate["started_at"]:
+            continue
+        answered = any(t["speaker"] == "candidate" for t in _turns(conn, candidate["id"]))
+        if not answered:
+            counts["never_answered"] += 1
+            continue
+        counts["started"] += 1
+        if now >= _deadline(candidate, minutes):
+            counts["past_deadline"] += 1
+    return counts
+
+
+def close_abandoned(conn: sqlite3.Connection, role_id: int, now: datetime | None = None) -> list[int]:
+    """Finish interviews that a candidate left and never came back to, so their answers can be scored.
+    Only interviews past their time limit with at least one answer are closed. Output: the closed candidate ids
+    (the caller starts scoring for each). A closed interview is scored on what was said; qualities without
+    evidence say so and the review queue picks the candidate up. Nobody is rejected.
+    """
+    now = now or _now()
+    minutes = realism.minutes_for_role(conn, role_id)
+    closed = []
+    for candidate in list_rows(conn, "candidates", role_id=role_id):
+        if candidate["status"] != "in_progress" or not candidate["started_at"]:
+            continue
+        if now < _deadline(candidate, minutes):
+            continue
+        if not any(t["speaker"] == "candidate" for t in _turns(conn, candidate["id"])):
+            continue
+        _finish(conn, candidate["id"], _progress(candidate))
+        audit.record(conn, actor="human", actor_label="employer", action="abandoned_interview_closed",
+                     role_id=role_id, candidate_id=candidate["id"], output={"closed": True})
+        closed.append(candidate["id"])
+    return closed

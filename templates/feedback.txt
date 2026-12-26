@@ -1,0 +1,9 @@
+﻿# feedback.txt
+# Fixed text of the 'what we saw' note for anyone who finished the interview, filled in by backend/messages.py.
+# Lines starting with # are removed. It exists so every finisher can get specific feedback with no AI-written wording.
+Hello {name},
+Thank you for completing the interview for {role}. Below is a short note on what we saw in your answers. It describes the evidence from this interview only. A person on our team makes every decision.
+{strengths}{gaps}
+We appreciate the time you gave.
+Best wishes,
+the hiring team

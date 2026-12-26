@@ -18,7 +18,7 @@
   <div id="message"></div>
 
   <div id="consent" hidden>
-    <p>This is an <strong>AI-assisted interview</strong> <span class="ai-badge">AI</span> of about <span id="minutes"></span> minutes.
+    <p>This is an <strong>AI-assisted interview</strong> <span class="ai-badge">AI</span> of about <span id="minutes"></span> minutes<span id="language-note"></span>.
        You will answer a few questions and a small job-like task, in writing.</p>
     <ul id="notice"></ul>
     <p class="note">You can pause and come back with this same link on this browser.
@@ -34,6 +34,16 @@
 
   <div id="interview" hidden>
     <span id="timer"></span>
+    <details id="materials-box" class="materials" hidden>
+      <summary>Reading material for this interview</summary>
+      <div id="materials-text"></div>
+    </details>
+    <div id="qa-box" class="materials" hidden>
+      <strong>Questions about the job?</strong>
+      <p class="hint">You can ask about pay, hours, location or start date. Answers come only from what the employer wrote. If it is not there, you will be told to ask the employer. Your question is not saved.</p>
+      <p><input type="text" id="qa-question" maxlength="300" placeholder="For example: What are the hours?"> <button type="button" id="qa-send">Ask</button></p>
+      <div id="qa-answer" class="note"></div>
+    </div>
     <div id="chat"></div>
     <div id="answer-box">
       <div id="voice-tools" hidden>
@@ -44,6 +54,8 @@
       </div>
       <textarea id="answer" rows="5" maxlength="4000" placeholder="Type your answer here"></textarea>
       <p><button id="send">Send</button> <button id="retry" hidden>Retry</button>
+        <button id="skip" type="button">I can't answer this question</button>
+        <span class="hint">Skipping is recorded as "not answered" and the employer will see it.</span>
          <span class="note">Up to 4000 characters.</span></p>
     </div>
     <div id="voluntary" hidden>
@@ -234,6 +246,12 @@
     el("bg-status").textContent = r.ok ? (r.data.status === "declined" ? "You said no. Thank you." : "Thank you. The check has started.") : (r.data.detail || "Could not send.");
     if (r.ok) el("bgcheck").hidden = true;
   }
+  el("qa-send").addEventListener("click", async () => {
+    const box = el("qa-question");
+    if (!box.value.trim()) return;
+    const r = await post("ask", { session_key: sessionKey, question: box.value });
+    el("qa-answer").textContent = r.ok ? r.data.answer : (r.data.detail || "Could not answer that just now.");
+  });
   el("bg-yes").addEventListener("click", () => answerBackground(true));
   el("bg-no").addEventListener("click", () => answerBackground(false));
   function render(view) {
@@ -241,6 +259,10 @@
     stopListening();
     el("chat").replaceChildren();
     view.transcript.forEach((t) => addBubble(t.speaker, t.text));
+    candidateTurns = view.transcript.filter((t) => t.speaker === "candidate").length;
+    el("qa-box").hidden = !view.qa_enabled;
+    el("materials-box").hidden = !view.materials;
+    el("materials-text").textContent = view.materials || "";
     el("answer-box").hidden = view.done;
     el("timer").textContent = view.done ? "" : view.minutes_left + " min left";
     say(view.message, false);
@@ -279,6 +301,7 @@
     if (!response.ok) { say(data.detail || "Could not load the interview.", true); return; }
     el("title").textContent = "Interview for: " + data.title;
     el("minutes").textContent = data.minutes;
+    el("language-note").textContent = data.language ? ", held in " + data.language + ". Please answer in " + data.language : "";
     noticeVersion = data.notice.version;
     el("github-box").hidden = !data.verification_enabled;
     data.notice.points.forEach((p) => {
@@ -303,19 +326,37 @@
     showInterview(r.data);
   });
 
-  async function submit(retry) {
+  let candidateTurns = 0;      // how many answers the server had when this page last updated
+  let networkFailed = false;   // the last send got no reply at all (not the same as an error from the server)
+  let lastSkip = false;
+  async function submit(retry, skip = false) {
     const text = el("answer").value;
     stopListening();
     el("send").disabled = true;
     say("Thinking...", false);
     try {
-      const r = await post("answer", { session_key: sessionKey, answer: retry ? "" : text, retry });
+      if (retry && networkFailed) {
+        // The last send got no reply. Ask the server what it has before sending anything again, so an answer
+        // is neither lost nor counted twice. A network problem is never counted against the candidate.
+        const state = await post("resume", { session_key: sessionKey });
+        if (!state.ok) throw new Error("resume failed");
+        const turns = state.data.transcript;
+        networkFailed = false;
+        if (turns.filter((t) => t.speaker === "candidate").length > candidateTurns) {
+          if (turns[turns.length - 1].speaker === "agent") { el("send").disabled = false; return render(state.data); }
+          return submit(true);   // the answer arrived but was not processed yet
+        }
+        return submit(false, lastSkip);   // it never arrived: send the same text again
+      }
+      lastSkip = skip;
+      const r = await post("answer", { session_key: sessionKey, answer: retry || skip ? "" : text, retry, skip });
       if (r.ok) { el("send").disabled = false; return render(r.data); }
       say(r.data.detail || "Something went wrong.", true);
       el("retry").hidden = !r.data.retry;           // the answer is saved; offer retry
       if (r.data.retry) addBubble("candidate", text || "(saved answer)");
     } catch (error) {
-      say("Could not reach the server. Your last answer may be saved; press Retry.", true);
+      networkFailed = true;
+      say("Could not reach the server. This is not counted against you. Your answer is still in the box; press Retry.", true);
       el("retry").hidden = false;
     }
     el("send").disabled = false;
@@ -323,6 +364,9 @@
 
   el("send").addEventListener("click", () => submit(false));
   el("retry").addEventListener("click", () => submit(true));
+  el("skip").addEventListener("click", () => {
+    if (confirm("This will be recorded as not answered, and the employer will see it. Continue?")) submit(false, true);
+  });
 
   el("delete").addEventListener("click", async () => {
     if (!confirm("Delete all your answers and data? This cannot be undone.")) return;

@@ -27,6 +27,24 @@
       <label class="box">Must-haves <textarea name="must_haves" rows="3"></textarea></label>
       <label class="box">Deal-breakers <textarea name="deal_breakers" rows="3"></textarea></label>
       <label class="box">What does success look like? <textarea name="success_measures" rows="3"></textarea></label>
+    <label class="box">A real problem from this job (optional) <textarea name="real_task" rows="4" maxlength="5000" placeholder="For example: a real customer complaint, a schedule clash, or a broken page, without names"></textarea>
+      <span class="hint">The skill task and situation questions are built around it. Every candidate gets the same questions. Emails and phone numbers are removed.</span></label>
+    <label class="box">Seniority (optional) <select name="seniority">
+      <option value="">Not set</option>
+      <option value="fresher">Fresher: simpler follow-ups</option>
+      <option value="junior">Junior: standard follow-ups</option>
+      <option value="senior">Senior: deeper follow-ups</option></select>
+      <span class="hint">Changes only how deep the follow-up questions go. The core questions and the scoring are the same.</span></label>
+    <label class="box">A sudden change during the task (optional) <textarea name="scenario_twist" rows="3" maxlength="500" placeholder="For example: The client just moved the deadline up by two days."></textarea>
+      <span class="hint">Added as the last question of the interview for every candidate: "Update: ... What do you do now?"</span></label>
+    <label class="box">Reading material for candidates (optional) <textarea name="materials" rows="4" maxlength="3000" placeholder="A short text, price list, schedule or email the candidate should read"></textarea>
+      <span class="hint">Candidates see this text during the interview and the skill-task questions are written about it. Do not paste anything private.</span></label>
+    <label class="box">Interview length in minutes (optional) <input type="number" name="interview_minutes" min="10" max="60" step="1" placeholder="30">
+      <span class="hint">From 10 to 60. Empty means 30.</span></label>
+    <label class="box"><span><input type="checkbox" name="candidate_qa" value="1"> Let candidates ask about pay, hours, location and start date</span>
+      <span class="hint">Answers come only from the fields above, by a fixed lookup. Anything else gets "I don't know. Please ask the employer." Off by default.</span></label>
+    <label class="box">Interview language (optional) <input type="text" name="interview_language" maxlength="30" placeholder="English">
+      <span class="hint">For example Hindi or Tamil. Questions are written in it and candidates answer in it. Empty means English. The page, buttons and notices stay in English. Blind screening (removing names, gender and college words) was built for English and is less complete in other languages. The sudden-change question must then be written in full by you, in that language.</span></label>
     <label class="box">Interview channel <select name="channel">
       <option value="text">Typing only</option>
       <option value="voice">Typing, plus dictation and read-aloud in the browser</option></select>
@@ -115,7 +133,13 @@
     input.addEventListener("input", () => { if (input.value !== "") setWeight(input, valueOf(input)); else refreshTotal(); });
     const row = h("div", null, "weight-row");
     row.append(input, minus, plus);
-    box.append(h("span", label, "box-title"), row);
+    const must = document.createElement("input");
+    must.type = "checkbox";
+    must.dataset.mustHave = key;
+    must.setAttribute("aria-label", "Must-have: " + label);
+    const mustLabel = h("label", null, "hint");
+    mustLabel.append(must, "Must-have (a low or missing score sends the candidate to a person)");
+    box.append(h("span", label, "box-title"), row, mustLabel);
     weightsBox.appendChild(box);
     weightInputs.push(input);
     stepButtons.push({ input, minus, plus });
@@ -157,10 +181,12 @@
     const data = new FormData(form);
     // Only send weights the employer filled in; the server asks about the rest.
     const weights = {};
-    document.querySelectorAll("#weights input").forEach((input) => {
+    document.querySelectorAll("#weights input[data-key]").forEach((input) => {
       if (input.value !== "") weights[input.dataset.key] = Number(input.value);
     });
     data.append("weights", JSON.stringify(weights));
+    data.append("must_have_qualities", JSON.stringify(
+      Array.from(document.querySelectorAll("#weights input[data-must-have]:checked")).map((box) => box.dataset.mustHave)));
     // Custom attributes travel as one JSON list; the server skips empty rows.
     const custom = Array.from(customList.children).map((box) => ({
       name: box.querySelector(".custom-name").value,

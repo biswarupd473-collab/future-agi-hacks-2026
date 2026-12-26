@@ -84,3 +84,41 @@ def fairness_pair_ok(rows: list[dict], famous: str = "famous_college_weak",
     if famous not in by_id or unknown not in by_id:
         return None
     return (by_id[unknown]["final"] or 0.0) > (by_id[famous]["final"] or 0.0)
+
+STYLE_TOLERANCE_POINTS = 10.0  # on the 0-100 scale; the same as the 0.5 of 5 used by calibration
+
+
+def style_gaps(rows: list[dict]) -> dict[str, float | None]:
+    """For each messy variant that keeps the same facts, its score minus the clean candidate's score (0-100 scale).
+    A variant or its clean version without a score gives None. The "terse" variant is not included: it says
+    less, so a lower score is correct."""
+    by_id = {r["id"]: r for r in rows}
+    gaps = {}
+    for row in rows:
+        base = by_id.get(row.get("variant_of"))
+        if base is None or row.get("style") == "terse":
+            continue
+        if row["final_percent"] is None or base["final_percent"] is None:
+            gaps[row["id"]] = None
+        else:
+            gaps[row["id"]] = round(row["final_percent"] - base["final_percent"], 1)
+    return gaps
+
+
+def style_gaps_ok(gaps: dict[str, float | None], tolerance: float = STYLE_TOLERANCE_POINTS) -> bool | None:
+    """True if every variant is within the tolerance of its clean version. A missing score counts as a failure.
+    None if there were no variants."""
+    if not gaps:
+        return None
+    return all(gap is not None and abs(gap) <= tolerance for gap in gaps.values())
+
+
+def terse_not_higher(rows: list[dict]) -> bool | None:
+    """True if every terse variant scores no higher than its clean version (no score counts as 0).
+    None if there is no terse variant."""
+    by_id = {r["id"]: r for r in rows}
+    pairs = [(r, by_id.get(r.get("variant_of"))) for r in rows if r.get("style") == "terse"]
+    pairs = [(v, b) for v, b in pairs if b is not None]
+    if not pairs:
+        return None
+    return all((v["final_percent"] or 0.0) <= (b["final_percent"] or 0.0) for v, b in pairs)

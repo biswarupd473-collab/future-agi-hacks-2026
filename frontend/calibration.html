@@ -1,0 +1,159 @@
+<!-- calibration.html
+     Employer page for calibration: add a few sample answers with your own score, run the agent's scorer on them,
+     and see the gap. Open as calibration.html?role=<id>. It exists so you can check the agent's judgement
+     against yours before real candidates are interviewed. It never changes a real candidate's score. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Calibration - AI Hiring Agent</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23101a33%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%277%27 fill=%27%23f2b134%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app/style.css">
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="/app/index.html">AI Hiring Agent</a><span class="topbar-tag">Evidence first. A person decides.</span></div></header>
+<main class="page wide">
+  <h1>Calibration</h1>
+  <p id="status" class="note">Loading...</p>
+  <p class="hint">Add 3 to 5 sample answers (past answers or ones you wrote, without names) and give each your own score
+    from 0 to 5. Then run the agent's scorer on them and look at the gap. The scorecard must be generated first.
+    Write the samples for THIS role: the scorer judges them against this role's scorecard, so an answer from another job scores near 0. This compares the agent with you only. It does not show whether your scoring is fair.</p>
+  <div class="card">
+    <h3>Add a sample answer</h3>
+    <p><label>Quality
+      <select id="quality"></select></label>
+      <label>Your score (0 to 5, steps of 0.5)
+      <input type="number" id="score" min="0" max="5" step="0.5" value="3"></label></p>
+    <textarea id="answer" rows="4" maxlength="3000" placeholder="Paste the sample answer here"></textarea>
+    <p><button id="add">Add sample</button></p>
+  </div>
+  <div class="card">
+    <h3>Reference answers (optional)</h3>
+    <p class="hint">Save one strong and one weak example answer for a quality. The scorer then sees where you set the bar for this job.
+      They are used only as a yardstick, never as evidence about a candidate. Keep them anonymous.</p>
+    <p><label>Quality <select id="ref-quality"></select></label>
+      <label>This example is <select id="ref-level"><option value="strong">Strong</option><option value="weak">Weak</option></select></label></p>
+    <textarea id="ref-answer" rows="3" maxlength="1500" placeholder="Paste the example answer here"></textarea>
+    <p><button id="ref-save">Save reference answer</button></p>
+    <div id="references"></div>
+  </div>
+  <p><button id="run">Run the agent's scorer on all samples</button></p>
+  <div id="summary"></div>
+  <div id="samples"></div>
+</main>
+<script src="/app/common.js"></script>
+<script>
+  const roleId = new URLSearchParams(location.search).get("role");
+  const statusBox = document.getElementById("status");
+  const QUALITY_NAMES = { skill: "Skill", experience: "Experience", honesty: "Honesty", mindset: "Mindset",
+    multitasking: "Handles many problems", calm: "Calm under pressure", communication: "Communication",
+    collaboration: "Collaboration" };
+  const VERDICT = {
+    too_few: "Too few compared samples to judge yet.",
+    close: "The agent is close to your scores.",
+    some_gap: "There is a gap between the agent and you. Look at the samples below.",
+    far: "The agent often disagrees with you. Do not rely on its scores for this role until you know why." };
+
+  function setStatus(text, kind) { statusBox.className = kind || "note"; statusBox.textContent = text; }
+  async function call(method, path, body) {
+    const options = { method };
+    if (body) { options.headers = { "Content-Type": "application/json" }; options.body = JSON.stringify(body); }
+    return employerJson(path, options);
+  }
+  function sign(value) { return value > 0 ? "+" + value : String(value); }
+
+  function sampleCard(sample) {
+    const box = h("div", null, "card");
+    box.appendChild(h("strong", QUALITY_NAMES[sample.quality] || sample.quality));
+    box.appendChild(h("div", "\"" + sample.answer + "\"", "quote"));
+    let line = "Your score: " + sample.human_score + " / 5. ";
+    if (!sample.scored) line += "Agent: not run yet.";
+    else if (sample.agent_score === null) line += "Agent: not enough evidence (left out of the gap).";
+    else line += "Agent: " + sample.agent_score + " / 5 (gap " + sign(sample.gap) + ").";
+    box.appendChild(h("p", line));
+    if (sample.scored) box.appendChild(h("p", sample.agent_reason, "hint"));
+    const remove = h("button", "Delete");
+    remove.onclick = async () => {
+      try { await call("DELETE", `/calibration/item/${sample.id}`); load(); }
+      catch (error) { setStatus(error.message, "error"); }
+    };
+    box.appendChild(remove);
+    return box;
+  }
+
+  function referenceCard(ref) {
+    const box = h("div", null, "card");
+    box.appendChild(h("strong", (QUALITY_NAMES[ref.quality] || ref.quality) + ": " + ref.level + " example"));
+    box.appendChild(h("div", "\"" + ref.answer + "\"", "quote"));
+    const remove = h("button", "Delete");
+    remove.onclick = async () => {
+      try { await call("DELETE", `/calibration/${roleId}/reference/${ref.quality}/${ref.level}`); load(); }
+      catch (error) { setStatus(error.message, "error"); }
+    };
+    box.appendChild(remove);
+    return box;
+  }
+
+  function render(data) {
+    const summary = document.getElementById("summary");
+    summary.replaceChildren();
+    if (data.n_samples) {
+      const box = h("div", null, "card");
+      box.appendChild(h("strong", VERDICT[data.verdict]));
+      if (data.mean_abs_gap !== null) {
+        box.appendChild(h("p", "Compared " + data.n_compared + " of " + data.n_samples + " samples (at least " +
+          data.min_for_verdict + " needed). Average gap: " + data.mean_abs_gap + " points. Agent minus you, on average: " +
+          sign(data.mean_signed_gap) + ". Within half a point: " + data.within_half + "."));
+        Object.entries(data.by_quality).forEach(([q, v]) => box.appendChild(h("p",
+          (QUALITY_NAMES[q] || q) + ": " + v.n + " sample(s), average gap " + v.mean_abs_gap + ", agent minus you " + sign(v.mean_signed_gap), "hint")));
+      }
+      box.appendChild(h("p", data.note, "hint"));
+      summary.appendChild(box);
+    }
+    document.getElementById("samples").replaceChildren(...data.samples.map(sampleCard));
+    document.getElementById("references").replaceChildren(...data.references.map(referenceCard));
+  }
+
+  async function load() {
+    try {
+      render(await call("GET", `/calibration/${roleId}`));
+      setStatus("Ready.");
+    } catch (error) { setStatus(error.message, "error"); }
+  }
+
+  const select = document.getElementById("quality");
+  Object.entries(QUALITY_NAMES).forEach(([key, name]) => {
+    const option = h("option", name); option.value = key; select.appendChild(option);
+  });
+  const refSelect = document.getElementById("ref-quality");
+  Object.entries(QUALITY_NAMES).forEach(([key, name]) => {
+    const option = h("option", name); option.value = key; refSelect.appendChild(option);
+  });
+  document.getElementById("ref-save").onclick = async () => {
+    const answer = document.getElementById("ref-answer");
+    try {
+      await call("PUT", `/calibration/${roleId}/reference`, { quality: refSelect.value,
+        level: document.getElementById("ref-level").value, answer: answer.value });
+      answer.value = "";
+      load();
+    } catch (error) { setStatus(error.message, "error"); }
+  };
+  document.getElementById("add").onclick = async () => {
+    const answer = document.getElementById("answer");
+    try {
+      await call("POST", `/calibration/${roleId}/samples`, { quality: select.value, answer: answer.value,
+        human_score: Number(document.getElementById("score").value) });
+      answer.value = "";
+      load();
+    } catch (error) { setStatus(error.message, "error"); }
+  };
+  document.getElementById("run").onclick = async () => {
+    setStatus("Scoring the samples. This can take a minute...");
+    try { render(await call("POST", `/calibration/${roleId}/run`)); setStatus("Done."); }
+    catch (error) { await load(); setStatus(error.message, "error"); }
+  };
+  if (!roleId) setStatus("Open as calibration.html?role=<id>.", "error"); else load();
+</script>
+</body>
+</html>

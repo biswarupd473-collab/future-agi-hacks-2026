@@ -28,6 +28,7 @@
   </div>
   <p class="hint">Saving or regenerating removes the approval. Check everything, then approve.
     Items marked "unknowns" are things the agent could not find in your intake.</p>
+  <p><a id="calibration-link" href="#">Compare the scorer with your own scores (calibration)</a></p>
   <div id="content" hidden></div>
 
 </main>
@@ -38,6 +39,7 @@
   const BRIEF_LISTS = ["responsibilities", "must_haves", "nice_to_haves", "deal_breakers", "unknowns"];
 
   const roleId = new URLSearchParams(location.search).get("role");
+  document.getElementById("calibration-link").href = `/app/calibration.html?role=${roleId}`;
   const statusBox = document.getElementById("status");
   const content = document.getElementById("content");
   const buttons = {

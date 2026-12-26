@@ -7,7 +7,7 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 
-from backend import audit, scorecard, scoring
+from backend import audit, realism, scorecard, scoring
 from db.database import get_row, insert_row, list_rows, update_row
 
 DEFAULT_THRESHOLD = 2.5  # out of 5; the final weighted score below this opens a review
@@ -23,10 +23,18 @@ def threshold() -> float:
     return value if 0 <= value <= 5 else DEFAULT_THRESHOLD
 
 
-def review_reasons(scores: list[dict], summary: dict, limit: float) -> list[str]:
+UNANSWERED_REVIEW_FROM = 1  # this many unanswered questions (or more) open a review item
+
+
+def review_reasons(scores: list[dict], summary: dict, limit: float, must_haves: list[str] | None = None,
+                   unanswered: int = 0) -> list[str]:
     """Why a candidate needs a person to look, as short identifier-like codes.
-    Input: score rows, the summary from scoring.summarize, and the final-score limit.
-    Output: codes such as "low_final", "no_score", "low_confidence:skill", "checker_rejected:calm".
+    Input: score rows, the summary from scoring.summarize, the final-score limit, and the role's must-have qualities.
+    Output: codes such as "low_final", "no_score", "low_confidence:skill", "checker_rejected:calm",
+    "must_have_missing:skill" (no score for a must-have quality) and "must_have_low:skill" (score under the limit).
+    A must-have only asks a person to look. It never rejects anyone.
+    "unanswered:<n>" appears when the candidate left n questions unanswered (skipped, or silent twice). That is the
+    candidate's own miss, so it is shown to a person. A network or provider error never counts as unanswered.
     """
     reasons = []
     if summary["final"] is None:
@@ -38,6 +46,15 @@ def review_reasons(scores: list[dict], summary: dict, limit: float) -> list[str]
             reasons.append(f"checker_rejected:{row['quality']}")
         elif row["score"] is not None and row["confidence"] == "low":
             reasons.append(f"low_confidence:{row['quality']}")
+    if unanswered >= UNANSWERED_REVIEW_FROM:
+        reasons.append(f"unanswered:{unanswered}")
+    by_quality = {row["quality"]: row for row in scores}
+    for quality in must_haves or []:
+        row = by_quality.get(quality)
+        if row is None or row["score"] is None:
+            reasons.append(f"must_have_missing:{quality}")
+        elif row["score"] < limit:
+            reasons.append(f"must_have_low:{quality}")
     return reasons
 
 
@@ -57,7 +74,9 @@ def evaluate(conn: sqlite3.Connection, candidate_id: int) -> dict | None:
     plan = scorecard.load_plan(conn, candidate["role_id"])
     weights = plan["scorecard"]["weights"] if plan and plan["scorecard"] else {}
     scores = list_rows(conn, "scores", candidate_id=candidate_id)
-    reasons = review_reasons(scores, scoring.summarize(scores, weights), threshold())
+    reasons = review_reasons(scores, scoring.summarize(scores, weights), threshold(),
+                             realism.must_have_qualities(conn, candidate["role_id"]),
+                             len([f for f in list_rows(conn, "flags", candidate_id=candidate_id) if f["type"] == "no_answer"]))
     existing = open_item(conn, candidate_id)
     if existing:
         update_row(conn, "review_items", existing["id"], {"reasons_json": json.dumps(reasons)})

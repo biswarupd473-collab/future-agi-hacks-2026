@@ -12,7 +12,7 @@ from db.database import list_rows
 
 router = APIRouter(prefix="/message", tags=["messages"], dependencies=[Depends(require_employer)])
 
-STATUS = {"not_found": 404, "decision_needed": 409, "bad_input": 400}
+STATUS = {"not_found": 404, "decision_needed": 409, "bad_input": 400, "state": 409}
 
 
 def _raise(error: messages.MessageError):

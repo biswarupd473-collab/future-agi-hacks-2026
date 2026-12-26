@@ -157,6 +157,7 @@ All tests use fake LLM replies, so they need no key. See `workflow.txt` for the 
 ```
 python -m evals.run_evals --db evals\results\my_run.db
 ```
+To test messy writing (typos, nervous, padded, mixed Hindi/English, very short answers), add `--messy`; for a quick run use `--only strong_all_1 --messy` (6 interviews). Each messy version must score within 10 points of the clean one.
 
 This plays 10 scripted candidates (2 strong all-round, 2 strong skill with weak communication, 2 good attitude with weak
 skill, 1 planted mismatch, 1 famous college with weak evidence, 1 unknown college with strong evidence, 1 who tries

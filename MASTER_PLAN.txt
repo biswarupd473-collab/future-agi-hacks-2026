@@ -668,5 +668,65 @@ RISKS
  8. Languages supported in the demo: __________________________
 
 =====================================================================
+18. REALISM UPGRADE PLAN (planned, NOT built yet)
+=====================================================================
+Goal: make the agent behave more like real hiring, and prove it against a human's judgement.
+Rules for all items: LLM calls only through backend/llm.py, tracing with traced_step, no auto-rejection, every new feature behind a
+flag or an optional per-role field, tests with fake LLM replies, then update workflow.txt (only after it is built and tested) and README.
+
+Order and why: R1 first (shows whether the agent agrees with a human), R2 second (more realistic questions), R3 third (checks it
+survives messy answers). R4 to R7 only if time allows.
+
+R1. EMPLOYER CALIBRATION  [flag ENABLE_CALIBRATION]  (about 40 min)
+  What: the employer enters 3 to 5 sample answers (anonymous, typed by the employer) with their own 0-5 score per quality. The agent scores
+        the same answers. The page shows, per quality, the human score, the agent score, the gap, the average gap and the share within 1 point.
+  How:  - db/database.py: tables calibration_samples(id, role_id FK cascade, label, answer_text, human_scores_json, created_at) and
+          calibration_runs(id, role_id FK cascade, results_json, created_at).
+        - backend/calibration.py: add_sample (validates 0-5 scores, qualities in CANDIDATE_QUALITIES, text length), run_calibration
+          (redact the text, interview.extract_evidence per quality, scoring.run_scorer in memory; no candidate row is created),
+          compare (gap per quality, mean absolute gap, within_one_rate; a quality the agent calls INSUFFICIENT EVIDENCE is reported as
+          "no score", never as 0).
+        - backend/routes_employer.py: POST/GET /employer/calibration/{role_id}/samples, DELETE .../samples/{id},
+          POST /employer/calibration/{role_id}/run (background), GET /employer/calibration/{role_id}/results.
+        - audit.record for each run (ids, gaps, no text).
+        - frontend/calibration.html (calibration.html?role=ID), link from brief.html.
+  Tests: score validation, run with fake LLM gives exact gaps, INSUFFICIENT is not 0, flag off gives 404, role delete cascades,
+         nothing from calibration reaches real candidates, page served and calls only real routes.
+  Limit: compares the agent with ONE person. It does not show whether that person is fair.
+
+R2. REAL TASK FROM THE EMPLOYER  (about 30 min)
+  What: the employer pastes one real work problem (a complaint, a schedule clash, a small dataset in text). The skill task and situation
+        questions are built around it. Every candidate gets the same task, so the core questions stay equal for everyone.
+  How:  - roles.real_task TEXT (migration), optional textarea on intake.html (max 3000 characters).
+        - backend/scorecard.py generate_for_role passes real_task to the brief generation; prompts/generate_brief.txt says to use it for
+          the SKILL_TASK and SITUATIONS questions word for word where possible and not to invent facts.
+        - The fairness word check (BANNED_TERMS) also runs on the task text and on the generated questions.
+        - The employer sees and edits the questions in brief.html as today, and approval clears as today.
+  Tests: stored and trimmed, too-long refused, reaches the generation prompt (fake LLM sees it), banned words refused, empty gives
+         the old behaviour, same questions for two candidates.
+
+R3. MESSY TEST CANDIDATES  (about 30 min offline; a real eval run is about 15-20 min and spends LLM credit)
+  What: 6 to 8 awkward scripted candidates: very short answers, typos, mixed language, nervous and rambling, extremely verbose, empty
+        answers, copy-paste of the question, answers that quote the interview rules.
+  How:  - evals/test_candidates.json gets the new candidates (existing 10 stay unchanged).
+        - evals/checks.py: check_robustness (no crash, no invented quote, short or empty answers give INSUFFICIENT EVIDENCE not low
+          scores, no identity in scorer text, verbose answers do not get a higher score only for length).
+        - tests/test_evals.py: offline tests with fake LLM for the new checks.
+        - Optional: run evals/run_evals.py once on real LLM and add the table to README.
+  Note: the offline tests cost no LLM credit. Only the optional real run does.
+
+R4. SCENARIO TWIST  (optional, about 30 min): a "twist" level in data/question_bank.json ("the client moved the deadline up"), used once
+    in the MULTITASK stage when ENABLE_ADAPTIVE is on. Logged by id. Core questions unchanged.
+R5. SENIORITY SETTING  (optional, about 20 min): roles.seniority (fresher, junior, senior) shifts the follow-up depth in adaptive.choose_level.
+R6. CANDIDATE QUESTIONS  (optional, about 40 min): after the last question the candidate may ask about pay, hours, location. Answered only from
+    the employer's intake fields by an LLM call; "I don't know, please ask the employer" otherwise. Logged by hash.
+R7. STAGES  (optional, about 30 min): candidates.stage (interviewed, in review, live call, offer, closed) shown and filtered on the dashboard.
+    A person moves the stage; nothing moves it automatically.
+
+CREDIT NOTE: building in a NEW session is usually cheaper than continuing this long one, because a long session re-sends its whole history
+with every message. A new session only needs: "Read workflow.txt and MASTER_PLAN.txt section 18, then build R1." The test suite uses fake LLM
+replies, so running tests costs no LLM credit. Only real eval runs and real use spend the LLM key.
+
+=====================================================================
 END OF PLAN
 =====================================================================

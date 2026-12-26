@@ -48,16 +48,22 @@ def load_bank(path: Path = BANK_PATH) -> dict:
     return bank
 
 
-def choose_level(strengths: list[str]) -> str:
+def choose_level(strengths: list[str], seniority: str | None = None) -> str:
     """Pick the depth from the strength of the quotes found in the candidate's last answer.
-    Input: strengths such as ["weak", "strong"] (empty when no quote was found).
+    Input: strengths such as ["weak", "strong"] (empty when no quote was found), and the role's seniority.
     Output: "harder" if the best quote is medium or strong, otherwise "easier".
+    Seniority moves the line: for a "senior" role the answer is always "harder"; for a "fresher" role it is
+    "harder" only after a strong quote. "junior" or not set keeps the rule above.
     """
+    if seniority == "senior":
+        return "harder"
     best = max((STRENGTH_RANK.get(s, 0) for s in strengths), default=0)
-    return "harder" if best >= HARDER_FROM_RANK else "easier"
+    needed = STRENGTH_RANK["strong"] if seniority == "fresher" else HARDER_FROM_RANK
+    return "harder" if best >= needed else "easier"
 
 
-def pick_followup(quality: str, strengths: list[str], asked_ids: list[str], bank: dict | None = None) -> dict | None:
+def pick_followup(quality: str, strengths: list[str], asked_ids: list[str], bank: dict | None = None,
+                  seniority: str | None = None) -> dict | None:
     """Choose the next follow-up for a quality that still lacks evidence.
     Input: the quality, the strengths of the last answer's quotes, ids already asked, and optionally a bank.
     Output: {"id", "level", "text"}, or None when nothing unused is left (the caller then uses its normal follow-up).
@@ -68,7 +74,7 @@ def pick_followup(quality: str, strengths: list[str], asked_ids: list[str], bank
         bank = bank or load_bank()
     except (OSError, ValueError):
         return None
-    wanted = choose_level(strengths)
+    wanted = choose_level(strengths, seniority)
     for level in (wanted, "harder" if wanted == "easier" else "easier"):
         for item in bank["followups"].get(quality, {}).get(level, []):
             if item["id"] not in asked_ids:

@@ -8,7 +8,8 @@ import sqlite3
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException
 
-from backend import audit, background_check, documents, fairness, messages, review, scorecard, scoring, verify_github, voluntary
+from backend import (audit, background_check, documents, fairness, interview, messages, outcomes, realism, review,
+                     scorecard, scoring, stages, verify_github, voluntary)
 from backend.deps import get_db, open_db, require_employer
 from backend.pipeline import run_for_candidate
 from backend.qualities import CANDIDATE_QUALITIES, QUALITIES
@@ -87,10 +88,12 @@ def ranked_list(role_id: int, conn: sqlite3.Connection = Depends(get_db)) -> dic
             "status": candidate["status"], **summary,
             "flags": [{"type": f["type"], "note": f.get("note", "")} for f in _flags(conn, candidate["id"])][:3],
             "decision": decision["decision"] if decision else None,
+            "stage": (stage := stages.current_stage(conn, candidate)), "stage_label": stages.STAGE_LABELS[stage],
             "review_open": review.open_item(conn, candidate["id"]) is not None,
             "message_pending": messages.awaiting_message(conn, candidate["id"])})
     rows.sort(key=lambda r: scoring.rank_key(r))
-    return {"role_id": role_id, "title": plan["title"], "candidates": rows}
+    return {"role_id": role_id, "title": plan["title"], "candidates": rows,
+            "unfinished": interview.unfinished(conn, role_id)}
 
 
 def _require_fairness_on() -> None:
@@ -148,6 +151,14 @@ def review_queue(role_id: int, status: str = "open", conn: sqlite3.Connection = 
                       "coverage": report["coverage"], "confidence": report["confidence"],
                       "flags": report["flags"], "trail": report["qualities"]})
     return {"role_id": role_id, "threshold": review.threshold(), "items": items}
+@router.get("/report/{role_id}/outcomes")
+def outcome_report(role_id: int, conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """The agent's scores next to how hires actually did, with a rank correlation and a verdict (see outcomes.report).
+    Declared before the candidate route so "outcomes" is not read as a candidate id."""
+    _plan_or_404(conn, role_id)
+    return outcomes.report(conn, role_id)
+
+
 @router.get("/report/{role_id}/{candidate_id}")
 def candidate_report(role_id: int, candidate_id: int, conn: sqlite3.Connection = Depends(get_db)) -> dict:
     """One candidate: each quality with score, reason, evidence quotes and turn numbers, plus flags.
@@ -183,7 +194,9 @@ def candidate_report(role_id: int, candidate_id: int, conn: sqlite3.Connection =
         # Only height and weight, and only when the role states a physical requirement. Age band and gender are
         # never shown here; they are counted in the fairness report only.
         "physical": _physical(conn, candidate),
+        "language": realism.language_for_role(conn, role_id),
         "decision": _latest_decision(conn, candidate_id),
+        "stage": (stage := stages.current_stage(conn, candidate)), "stage_label": stages.STAGE_LABELS[stage],
         "review": _open_review(conn, candidate_id),
         "decisions": list_rows(conn, "decisions", candidate_id=candidate_id),
     }
@@ -221,6 +234,52 @@ def record_decision(candidate_id: int, payload: dict = Body(...),
                          "review_id": closed["id"] if closed else None,
                          "reason_hash": audit.hash_value(reason) if reason else None})
     return {"candidate_id": candidate_id, "decision": decision, "by_human": by_human}
+
+
+OUTCOME_STATUS = {"not_found": 404, "bad_input": 400, "conflict": 409}
+
+
+@router.post("/report/{role_id}/close-abandoned")
+def close_abandoned(role_id: int, background: BackgroundTasks, conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """Close interviews that candidates left unfinished (past the time limit, at least one answer) and score them.
+    Output: {"closed": [candidate ids]}. Scoring runs in the background. Nothing is decided about anyone.
+    Declared before the candidate routes so "close-abandoned" is not read as a candidate id.
+    """
+    _plan_or_404(conn, role_id)
+    closed = interview.close_abandoned(conn, role_id)
+    for candidate_id in closed:
+        background.add_task(_rescore, candidate_id)
+    return {"closed": closed}
+
+
+@router.post("/report/{role_id}/{candidate_id}/outcome")
+def record_outcome(role_id: int, candidate_id: int, payload: dict = Body(...),
+                   conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """A person records how a hire went. Input: {"outcome": "good"|"mixed"|"poor", "by_human": "Name"}.
+    Errors: 400 unknown outcome, 404 no candidate, 409 unless the candidate is at the "offer" stage."""
+    _candidate_or_404(conn, role_id, candidate_id)
+    try:
+        row = outcomes.record(conn, candidate_id, str(payload.get("outcome", "")), str(payload.get("by_human") or "employer"))
+    except outcomes.OutcomeError as error:
+        raise HTTPException(status_code=OUTCOME_STATUS[error.kind], detail=str(error))
+    return {"candidate_id": candidate_id, "outcome": row["outcome"]}
+
+
+STAGE_STATUS = {"not_found": 404, "bad_input": 400, "conflict": 409}
+
+
+@router.post("/report/{role_id}/{candidate_id}/stage")
+def set_stage(role_id: int, candidate_id: int, payload: dict = Body(...), conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """A person records that a shortlisted candidate reached "conversation" and then "offer".
+    Input: {"stage": "conversation"|"offer", "by_human": "Name"}. Nothing is sent to the candidate.
+    Errors: 400 unknown stage, 404 no candidate, 409 not shortlisted or steps out of order.
+    """
+    _candidate_or_404(conn, role_id, candidate_id)
+    try:
+        stage = stages.set_stage(conn, candidate_id, str(payload.get("stage", "")), str(payload.get("by_human") or "employer"))
+    except stages.StageError as error:
+        raise HTTPException(status_code=STAGE_STATUS[error.kind], detail=str(error))
+    return {"candidate_id": candidate_id, "stage": stage, "stage_label": stages.STAGE_LABELS[stage]}
 
 
 def _rescore(candidate_id: int) -> None:

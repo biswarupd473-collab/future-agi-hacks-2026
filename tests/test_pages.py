@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from backend.main import app
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
-PAGES = ["index.html", "intake.html", "brief.html", "interview.html", "dashboard.html", "candidate.html", "audit.html", "reviews.html", "policy.html", "fairness.html", "common.js"]
+PAGES = ["index.html", "intake.html", "brief.html", "interview.html", "dashboard.html", "candidate.html", "audit.html", "reviews.html", "policy.html", "fairness.html", "calibration.html", "outcomes.html", "common.js"]
 
 
 @pytest.mark.parametrize("name", PAGES)
@@ -30,7 +30,7 @@ def route_paths() -> list[re.Pattern]:
 @pytest.mark.parametrize("name", [p for p in PAGES if p.endswith(".html")])
 def test_pages_call_only_existing_api_routes(name):
     source = (FRONTEND / name).read_text(encoding="utf-8")
-    calls = set(re.findall(r"[`\"'](/(?:employer|interview|report|decision|message)/[^`\"'?]*)", source))
+    calls = set(re.findall(r"[`\"'](/(?:employer|interview|report|decision|message|calibration)/[^`\"'?]*)", source))
     patterns = route_paths()
     for call in calls:
         if call.endswith("/${path}"):
@@ -43,7 +43,7 @@ def test_pages_call_only_existing_api_routes(name):
 def test_interview_page_posts_only_to_existing_candidate_routes():
     source = (FRONTEND / "interview.html").read_text(encoding="utf-8")
     names = set(re.findall(r"post\(\"([\w-]+)\"", source))
-    assert names == {"consent", "answer", "resume", "delete", "voluntary", "background-check"}
+    assert names == {"consent", "answer", "resume", "delete", "voluntary", "background-check", "ask"}
     for name in names:
         assert any(p.match(f"/interview/token/{name}") for p in route_paths()), name
 

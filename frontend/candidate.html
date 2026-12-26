@@ -25,6 +25,14 @@
       <button id="rescore">Score again</button> <button id="remove">Delete candidate data</button>
       <span id="decision" class="note"></span>
     </p>
+    <p id="language-warning" class="flag" hidden></p>
+    <p><strong>Stage:</strong> <span id="stage"></span>
+      <button id="stage-conversation" hidden>Mark: live conversation held</button>
+      <button id="stage-offer" hidden>Mark: offer made</button>
+      <span class="hint">You record these two steps yourself. The app sends nothing to the candidate.</span></p>
+    <p id="outcome-box" hidden><strong>How did this hire go?</strong>
+      <button data-o="good">Went well</button><button data-o="mixed">Mixed</button><button data-o="poor">Did not go well</button>
+      <span class="hint">Used only to compare with the agent's scores later. It changes no score or decision.</span></p>
     <h2>What the agent could and could not judge</h2>
     <div id="qualities"></div>
     <h2>Please ask about this</h2>
@@ -48,7 +56,7 @@
     <h2>Message to the candidate (you approve before anything is shared)</h2>
     <p>
       <select id="kind">
-        <option value="thank_you">Thank you</option><option value="shortlist">Shortlist</option>
+        <option value="feedback">What we saw (for everyone who finished)</option><option value="thank_you">Thank you</option><option value="shortlist">Shortlist</option>
         <option value="not_selected">Not selected</option><option value="schedule">Schedule an interview</option>
       </select>
       <input type="text" id="details" size="40" placeholder="For scheduling: your available times">
@@ -93,6 +101,13 @@ function render(d) {
       : `Score ${d.final_percent}/100 over the qualities with evidence. Coverage ${Math.round(d.coverage * 100)}%, confidence ${d.confidence}. Status: ${d.status}.`;
     document.getElementById("decision").textContent = d.decision ? `Your decision: ${d.decision.decision} (by ${d.decision.by_human})` : "No decision yet.";
 
+    const warning = document.getElementById("language-warning");
+    warning.hidden = !d.language;
+    if (d.language) warning.textContent = "Interview language: " + d.language + ". The blind-screening rules were built for English, so names, gender words or college names written in " + d.language + " may not have been fully removed before scoring.";
+    document.getElementById("stage").textContent = d.stage_label;
+    document.getElementById("stage-conversation").hidden = d.stage !== "shortlisted";
+    document.getElementById("stage-offer").hidden = d.stage !== "conversation";
+    document.getElementById("outcome-box").hidden = d.stage !== "offer";
     const box = document.getElementById("qualities"); box.replaceChildren();
     d.qualities.forEach((q) => {
       const card = h("div", null, "card" + (q.insufficient ? " insufficient" : ""));
@@ -196,6 +211,16 @@ async function load() {
     let reason = "";
     if (reportData && reportData.review) { reason = prompt("This candidate is in the review queue. Why are you making this decision?") || ""; if (!reason.trim()) return; }
     try { await employerJson(`/decision/${candidateId}`, json("POST", { decision: b.dataset.d, by_human: who, reason })); load(); } catch (e) { fail(e); }
+  });
+  document.querySelectorAll("button[data-o]").forEach((b) => b.onclick = async () => {
+    const who = localStorage.getItem("decider") || prompt("Your name (saved with this record):") || "employer";
+    localStorage.setItem("decider", who);
+    try { await employerJson(`/report/${roleId}/${candidateId}/outcome`, json("POST", { outcome: b.dataset.o, by_human: who })); statusBox.textContent = "Outcome saved."; } catch (e) { fail(e); }
+  });
+  ["conversation", "offer"].forEach((stage) => document.getElementById("stage-" + stage).onclick = async () => {
+    const who = localStorage.getItem("decider") || prompt("Your name (saved with this step):") || "employer";
+    localStorage.setItem("decider", who);
+    try { await employerJson(`/report/${roleId}/${candidateId}/stage`, json("POST", { stage, by_human: who })); load(); } catch (e) { fail(e); }
   });
   document.getElementById("rescore").onclick = async () => {
     try { await employerJson(`/report/${roleId}/${candidateId}/rescore`, json("POST")); statusBox.textContent = "Scoring again. Reload in a minute."; } catch (e) { fail(e); }

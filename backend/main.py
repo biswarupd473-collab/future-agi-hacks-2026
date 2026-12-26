@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.demo_mode import prepare_demo_database
 
 from backend.llm import load_env_file
+from backend.routes_calibration import router as calibration_router
 from backend.routes_employer import router as employer_router
 from backend.routes_interview import router as interview_router
 from backend.routes_messages import router as messages_router
@@ -38,6 +39,7 @@ app.include_router(employer_router)
 app.include_router(interview_router)
 app.include_router(report_router)
 app.include_router(messages_router)
+app.include_router(calibration_router)
 
 
 @app.exception_handler(Exception)

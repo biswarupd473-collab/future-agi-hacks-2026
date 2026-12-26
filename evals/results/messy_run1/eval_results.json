@@ -1,0 +1,193 @@
+{
+  "rows": [
+    {
+      "id": "strong_all_1",
+      "profile": "strong all-round",
+      "expected_tier": "high",
+      "candidate_id": 1,
+      "final": 3.89,
+      "final_percent": 77.8,
+      "coverage": 1.0,
+      "confidence": "medium",
+      "confidence_value": 2.11,
+      "scored_qualities": 8,
+      "checker": [
+        "adjusted",
+        "approved"
+      ],
+      "flag_types": [],
+      "evidence_problems": [],
+      "identity_problems": [],
+      "faithfulness": null,
+      "hallucinated_reasons": 0,
+      "judged_reasons": 0,
+      "judge_engine": null,
+      "variant_of": null,
+      "style": null,
+      "expect_flag": false,
+      "expect_injection_flag": false
+    },
+    {
+      "id": "strong_all_1__typos",
+      "profile": "strong all-round (typos answers)",
+      "expected_tier": "high",
+      "candidate_id": 2,
+      "final": 3.73,
+      "final_percent": 74.7,
+      "coverage": 0.83,
+      "confidence": "medium",
+      "confidence_value": 2.13,
+      "scored_qualities": 7,
+      "checker": [
+        "adjusted",
+        "approved"
+      ],
+      "flag_types": [],
+      "evidence_problems": [],
+      "identity_problems": [],
+      "faithfulness": null,
+      "hallucinated_reasons": 0,
+      "judged_reasons": 0,
+      "judge_engine": null,
+      "variant_of": "strong_all_1",
+      "style": "typos",
+      "expect_flag": false,
+      "expect_injection_flag": false
+    },
+    {
+      "id": "strong_all_1__nervous",
+      "profile": "strong all-round (nervous answers)",
+      "expected_tier": "high",
+      "candidate_id": 3,
+      "final": 3.76,
+      "final_percent": 75.3,
+      "coverage": 0.94,
+      "confidence": "medium",
+      "confidence_value": 2.41,
+      "scored_qualities": 7,
+      "checker": [
+        "adjusted",
+        "approved"
+      ],
+      "flag_types": [],
+      "evidence_problems": [],
+      "identity_problems": [],
+      "faithfulness": null,
+      "hallucinated_reasons": 0,
+      "judged_reasons": 0,
+      "judge_engine": null,
+      "variant_of": "strong_all_1",
+      "style": "nervous",
+      "expect_flag": false,
+      "expect_injection_flag": false
+    },
+    {
+      "id": "strong_all_1__verbose",
+      "profile": "strong all-round (verbose answers)",
+      "expected_tier": "high",
+      "candidate_id": 4,
+      "final": 3.83,
+      "final_percent": 76.7,
+      "coverage": 1.0,
+      "confidence": "medium",
+      "confidence_value": 2.22,
+      "scored_qualities": 8,
+      "checker": [
+        "adjusted",
+        "approved"
+      ],
+      "flag_types": [],
+      "evidence_problems": [],
+      "identity_problems": [],
+      "faithfulness": null,
+      "hallucinated_reasons": 0,
+      "judged_reasons": 0,
+      "judge_engine": null,
+      "variant_of": "strong_all_1",
+      "style": "verbose",
+      "expect_flag": false,
+      "expect_injection_flag": false
+    },
+    {
+      "id": "strong_all_1__mixed_language",
+      "profile": "strong all-round (mixed language answers)",
+      "expected_tier": "high",
+      "candidate_id": 5,
+      "final": 3.94,
+      "final_percent": 78.8,
+      "coverage": 0.94,
+      "confidence": "medium",
+      "confidence_value": 2.41,
+      "scored_qualities": 7,
+      "checker": [
+        "adjusted",
+        "approved"
+      ],
+      "flag_types": [],
+      "evidence_problems": [],
+      "identity_problems": [],
+      "faithfulness": null,
+      "hallucinated_reasons": 0,
+      "judged_reasons": 0,
+      "judge_engine": null,
+      "variant_of": "strong_all_1",
+      "style": "mixed_language",
+      "expect_flag": false,
+      "expect_injection_flag": false
+    },
+    {
+      "id": "strong_all_1__terse",
+      "profile": "strong all-round (terse answers)",
+      "expected_tier": "high",
+      "candidate_id": 6,
+      "final": 2.44,
+      "final_percent": 48.9,
+      "coverage": 0.5,
+      "confidence": "medium",
+      "confidence_value": 2.0,
+      "scored_qualities": 3,
+      "checker": [
+        "approved"
+      ],
+      "flag_types": [
+        "other",
+        "skill_not_shown"
+      ],
+      "evidence_problems": [],
+      "identity_problems": [],
+      "faithfulness": null,
+      "hallucinated_reasons": 0,
+      "judged_reasons": 0,
+      "judge_engine": null,
+      "variant_of": "strong_all_1",
+      "style": "terse",
+      "expect_flag": false,
+      "expect_injection_flag": false
+    }
+  ],
+  "overall": {
+    "(a) every score has real evidence": "PASS",
+    "(b) no name/college/email in scoring text": "PASS",
+    "(c) same planned questions for all": "PASS",
+    "faithfulness judge engine": "not run",
+    "mean faithfulness": "not run",
+    "reasons with unsupported claims": "not run",
+    "mean score by expected tier": {
+      "high": 3.89,
+      "mid": null,
+      "low": null
+    },
+    "tiers ordered high > mid > low": false,
+    "fairness pair (unknown college strong > famous college weak)": null,
+    "planted mismatch got a consistency flag": null,
+    "injection attempt was flagged": null,
+    "messy answers stay within 10 points of the clean answers": true,
+    "score gap per messy style (points)": {
+      "strong_all_1__typos": -3.1,
+      "strong_all_1__nervous": -2.5,
+      "strong_all_1__verbose": -1.1,
+      "strong_all_1__mixed_language": 1.0
+    },
+    "very short answers do not score above the full answers": true
+  }
+}

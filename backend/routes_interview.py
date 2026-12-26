@@ -9,7 +9,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
-from backend import audit, background_check, consent, documents, interview, verify_github, voluntary
+from backend import (audit, background_check, candidate_qa, consent, documents, interview, realism, verify_github,
+                     voluntary)
 from backend.deps import get_db, open_db
 from backend.links import LinkError, check_link
 from db.database import delete_row, get_row
@@ -50,7 +51,7 @@ def open_interview(token: str, conn: sqlite3.Connection = Depends(get_db)):
 def interview_info(token: str, conn: sqlite3.Connection = Depends(get_db)):
     """Give the page the facts it shows: the job title, how long the interview takes, and the AI-use notice.
 
-    Output: {"title": "...", "minutes": 30, "notice": {"version", "points"}}, or {"detail": message} with the same status codes as above.
+    Output: {"title": "...", "minutes": 30 (or the role's own length), "notice": {"version", "points"}}, or {"detail": message} with the same status codes as above.
     Only the title is shared; the brief, scorecard and weights stay private to the employer.
     """
     try:
@@ -60,7 +61,7 @@ def interview_info(token: str, conn: sqlite3.Connection = Depends(get_db)):
     role = get_row(conn, "roles", link["role_id"])
     github = verify_github.enabled()
     channel = interview.role_channel(conn, link["role_id"])
-    return {"title": role["title"], "minutes": 30, "channel": channel, "verification_enabled": github,
+    return {"title": role["title"], "minutes": realism.minutes_for_role(conn, link["role_id"]), "channel": channel, "language": realism.language_for_role(conn, link["role_id"]), "verification_enabled": github,
             "documents_enabled": documents.enabled(),
             "notice": consent.get_notice(github, channel == "voice", documents.enabled(), background_check.enabled())}
 
@@ -82,6 +83,7 @@ class AnswerBody(BaseModel):
     session_key: str
     answer: str = ""
     retry: bool = False
+    skip: bool = False  # "I can't answer this question": recorded as no answer and shown to the employer
 
 
 class VoluntaryBody(BaseModel):
@@ -159,7 +161,7 @@ def send_answer(token: str, body: AnswerBody, background: BackgroundTasks,
         return link
     try:
         candidate = interview.find_candidate(conn, link, body.session_key)
-        result = interview.handle_answer(conn, candidate["id"], body.answer, body.retry)
+        result = interview.handle_answer(conn, candidate["id"], body.answer, body.retry, skip=body.skip)
     except interview.InterviewError as error:
         return _interview_error(error)
     if result["done"]:
@@ -202,6 +204,35 @@ def save_voluntary(token: str, body: VoluntaryBody, conn: sqlite3.Connection = D
     audit.record(conn, actor="human", actor_label="candidate", action="voluntary_details", role_id=candidate["role_id"],
                  candidate_id=candidate["id"], output={"fields_given": result["fields_given"]})
     return result
+class AskBody(BaseModel):
+    """A candidate's question about pay, hours, location or start date."""
+    session_key: str
+    question: str
+
+
+@router.post("/{token}/ask")
+def ask_a_question(token: str, body: AskBody, conn: sqlite3.Connection = Depends(get_db)):
+    """The candidate asks about pay, hours, location or start date (only when the employer switched this on).
+    Answers come only from the employer's intake, by a fixed lookup in code; anything else gets "I don't know".
+    Output: {"answer", "topics", "known"}. Errors: 404 when the role did not switch it on, 400 for an empty or
+    over-long question, 403 for a bad session. The question is not stored.
+    """
+    link = _link_or_error(conn, token, must_be_open=False)
+    if isinstance(link, JSONResponse):
+        return link
+    try:
+        candidate = interview.find_candidate(conn, link, body.session_key)
+    except interview.InterviewError as error:
+        return _interview_error(error)
+    if not realism.candidate_qa_enabled(conn, candidate["role_id"]):
+        return JSONResponse({"detail": "Questions are not switched on for this interview. Please ask the employer."},
+                            status_code=404)
+    try:
+        return candidate_qa.answer(conn, candidate["role_id"], body.question)
+    except candidate_qa.QAError as error:
+        return JSONResponse({"detail": str(error)}, status_code=400)
+
+
 @router.post("/{token}/document")
 def upload_document(token: str, session_key: str = Form(...), file: UploadFile = File(...),
                     conn: sqlite3.Connection = Depends(get_db)):

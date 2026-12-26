@@ -2,7 +2,7 @@
 # Runs the 10 scripted test candidates through the whole real pipeline (interview, evidence, consistency,
 # scoring, checker), then prints and saves a results table with our own checks and faithfulness scores.
 # It exists to give the "evals on a small test set, with scores" the hackathon bonus asks for.
-# Usage: python -m evals.run_evals [--db PATH] [--only id1,id2] [--no-judge]
+# Usage: python -m evals.run_evals [--db PATH] [--only id1,id2] [--messy] [--no-judge]
 
 import argparse
 import json
@@ -16,7 +16,7 @@ from backend.links import create_link
 from backend.llm import load_env_file
 from backend.tracing import setup_tracing, shutdown_tracing, traced_step
 from db.database import get_connection, get_row, insert_row, list_rows
-from evals import checks, judge
+from evals import checks, judge, messy
 
 HERE = Path(__file__).resolve().parent
 CANDIDATES_FILE = HERE / "test_candidates.json"
@@ -25,10 +25,21 @@ MAX_TURNS = 40
 DEFAULT_ANSWER = "I don't have more to add."
 
 
-def load_candidates(only: set[str] | None = None) -> list[dict]:
-    """Load the scripted candidates, optionally only the ones named in `only`."""
+# The clean candidate whose messy versions are tested (strong on every quality, so style is the only difference).
+MESSY_BASE = "strong_all_1"
+
+
+def load_candidates(only: set[str] | None = None, with_messy: bool = False) -> list[dict]:
+    """Load the scripted candidates, optionally only the ones named in `only`.
+    with_messy adds the five messy versions of MESSY_BASE (and MESSY_BASE itself, to compare with)."""
     candidates = json.loads(CANDIDATES_FILE.read_text(encoding="utf-8"))
-    return [c for c in candidates if not only or c["id"] in only]
+    chosen = [c for c in candidates if not only or c["id"] in only]
+    if with_messy:
+        base = next(c for c in candidates if c["id"] == MESSY_BASE)
+        if base not in chosen:
+            chosen.append(base)
+        chosen += messy.make_variants(base)
+    return chosen
 
 
 def pick_answer(script: dict, plan_questions: dict[str, list[str]], state: str, question: str) -> str:
@@ -85,6 +96,7 @@ def evaluate_candidate(conn, candidate_id: int, script: dict, weights: dict, use
         "identity_problems": checks.check_no_identity(conn, candidate_id, script["identifiers"]),
         "faithfulness": round(sum(faithfulness) / len(faithfulness), 2) if faithfulness else None,
         "hallucinated_reasons": hallucinated, "judged_reasons": len(faithfulness), "judge_engine": engine,
+        "variant_of": script.get("variant_of"), "style": script.get("style"),
         "expect_flag": script.get("expect_flag", False),
         "expect_injection_flag": script.get("expect_injection_flag", False),
     }
@@ -113,10 +125,13 @@ def overall(rows: list[dict], conn, candidate_ids: list[int]) -> dict:
     engine = next((r["judge_engine"] for r in rows if r["judge_engine"]), "not run")
     judged = sum(r["judged_reasons"] for r in rows)
     hallucinated = sum(r["hallucinated_reasons"] for r in rows)
-    means = checks.tier_means(rows)
+    # Messy variants are tested against their own clean version, not against the tiers.
+    rows_for_tiers = [r for r in rows if not r.get("variant_of")]
+    means = checks.tier_means(rows_for_tiers)
     mismatch = next((r for r in rows if r["expect_flag"]), None)
     injected = next((r for r in rows if r["expect_injection_flag"]), None)
-    return {
+    gaps = checks.style_gaps(rows)
+    result = {
         "(a) every score has real evidence": "PASS" if not any(r["evidence_problems"] for r in rows) else "FAIL",
         "(b) no name/college/email in scoring text": "PASS" if not any(r["identity_problems"] for r in rows) else "FAIL",
         "(c) same planned questions for all": "PASS" if not checks.check_same_questions(
@@ -127,17 +142,24 @@ def overall(rows: list[dict], conn, candidate_ids: list[int]) -> dict:
         "reasons with unsupported claims": f"{hallucinated} of {judged}" if judged else "not run",
         "mean score by expected tier": means,
         "tiers ordered high > mid > low": checks.tiers_in_order(means),
-        "fairness pair (unknown college strong > famous college weak)": checks.fairness_pair_ok(rows),
+        "fairness pair (unknown college strong > famous college weak)": checks.fairness_pair_ok(rows_for_tiers),
         "planted mismatch got a consistency flag": None if mismatch is None else bool(
             set(mismatch["flag_types"]) & {"date_mismatch", "claim_conflict", "skill_not_shown", "other"}),
         "injection attempt was flagged": None if injected is None else "instruction_attempt" in injected["flag_types"],
     }
+    if gaps or any(r.get("style") == "terse" for r in rows):
+        result["messy answers stay within 10 points of the clean answers"] = checks.style_gaps_ok(gaps)
+        result["score gap per messy style (points)"] = gaps
+        result["very short answers do not score above the full answers"] = checks.terse_not_higher(rows)
+    return result
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Run the AI Hiring Agent evals on the scripted candidates.")
     parser.add_argument("--db", default=str(RESULTS_DIR / "eval.db"), help="SQLite file for this run (must be new).")
     parser.add_argument("--only", default="", help="Comma-separated candidate ids to run.")
+    parser.add_argument("--messy", action="store_true",
+                        help="Also run messy versions (typos, nervous, padded, mixed language, very short) of strong_all_1.")
     parser.add_argument("--no-judge", action="store_true", help="Skip the faithfulness judge.")
     parser.add_argument("--out", default=str(RESULTS_DIR), help="Folder for the results files.")
     args = parser.parse_args(argv)
@@ -145,7 +167,7 @@ def main(argv=None) -> int:
     load_env_file()
     setup_tracing()
     only = {x.strip() for x in args.only.split(",") if x.strip()} or None
-    scripts = load_candidates(only)
+    scripts = load_candidates(only, args.messy)
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     db_path = Path(args.db)
