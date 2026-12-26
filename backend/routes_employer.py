@@ -17,6 +17,7 @@ router = APIRouter(prefix="/employer", tags=["employer"], dependencies=[Depends(
 
 MAX_FIELD_CHARS = 5000
 CHANNELS = ("text", "voice")
+MAX_PHYSICAL_CHARS = 500
 
 
 @router.post("/intake")
@@ -33,6 +34,7 @@ def employer_intake(
     weights: str = Form(""),
     custom_fields: str = Form(""),
     channel: str = Form("text"),
+    physical_requirement: str = Form(""),
     files: list[UploadFile] = File(default=[]),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> dict:
@@ -40,7 +42,8 @@ def employer_intake(
 
     Input (multipart form): job fields, weights as JSON ({"skill": 30, ...}), optional custom_fields as JSON
         ([{"name": "Dress code", "value": "Smart casual"}]; saved with the job conditions), channel ("text" or
-        "voice": "voice" turns on dictation and read-aloud in the candidate's browser), and files.
+        "voice": "voice" turns on dictation and read-aloud in the candidate's browser), physical_requirement (optional
+        text, only if the job really needs it; it makes the candidate page offer optional height and weight), and files.
     Output: {"status": "needs_info", "questions": [...]} if something important is missing
         (nothing is saved), else {"status": "ok", "role_id": n, "files": [...]}.
     Errors: HTTP 400 with a readable message for bad files, weights or over-long fields.
@@ -52,6 +55,8 @@ def employer_intake(
         "success_measures": success_measures,
     }
     try:
+        if len(physical_requirement) > MAX_PHYSICAL_CHARS:
+            raise intake.IntakeError(f"The physical requirement is too long (limit {MAX_PHYSICAL_CHARS} characters).")
         if channel not in CHANNELS:
             raise intake.IntakeError("channel must be \"text\" or \"voice\".")
         for name, value in fields.items():
@@ -83,7 +88,7 @@ def employer_intake(
         conn, title,
         conditions={**{k: v.strip() for k, v in fields.items() if k not in ("title", "success_measures")}, **extra},
         metrics={"success_measures": success_measures.strip(), "weights": parsed_weights})
-    update_row(conn, "roles", role_id, {"channel": channel})
+    update_row(conn, "roles", role_id, {"channel": channel, "physical_requirement": physical_requirement.strip() or None})
     saved = []
     for (kind, ext, _, data), text in zip(loaded, texts):
         path = intake.save_upload(role_id, ext, data)

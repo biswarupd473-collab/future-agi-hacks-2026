@@ -33,6 +33,9 @@ backend/review.py            Human review queue: review_reasons, evaluate (after
 backend/verify_github.py      [ENABLE_VERIFICATION] Public GitHub read via httpx (parse_username, fetch_profile, extract_claimed_skills, label_claims, verify_candidate). Employer-only, never reaches the scorer
 backend/adaptive.py          [ENABLE_ADAPTIVE] Follow-up picker: load_bank/validate_bank, choose_level (best quote medium+ -> harder), pick_followup. Only follow-up depth adapts
 backend/fairness.py          [ENABLE_FAIRNESS] Aggregate stats per quality (average, coverage, pass rate >= 3.0), min 5 candidates, drift vs role average (0.75) and last snapshot (0.5 / 20 points), save_snapshot
+backend/voluntary.py          Optional age band, gender (and height/weight only if the role has a physical requirement): options, save, get. Read only by fairness.py and the candidate routes
+backend/documents.py          [ENABLE_DOCUMENTS] Reads a degree/certificate picture with the vision model, keeps credential/issuer/year only (picture never stored), word-matches the resume in code. Employer-only
+backend/background_check.py  [ENABLE_BACKGROUND_CHECK] Provider-neutral adapter (Provider protocol, MockProvider only). request_check (needs a shortlist decision), answer (candidate agrees/declines, name never stored), refresh. Information only
 backend/consent.py           AI-use notice text (5 points) + CONSENT_VERSION; get_notice() feeds GET /interview/{token}/info
 backend/interview.py         Interview state machine: start_interview, handle_answer, evidence extraction, follow-ups, resume, time limit
 backend/consistency.py       Honesty check: flags with quotes from both sides (never change scores)
@@ -65,7 +68,7 @@ frontend/fairness.html       Fairness report page (fairness.html?role=ID) with a
 frontend/dashboard.html      Ranked list (names hidden) + decision buttons
 frontend/candidate.html      One candidate: scores, reasons, quotes, flags, transcript, decisions, message drafting
 
-prompts/                     One text file per LLM prompt: extract_claimed_skills (verification), core_rules, generate_brief, read_image, extract_evidence, followup,
+prompts/                     One text file per LLM prompt: read_document, extract_claimed_skills (verification), core_rules, generate_brief, read_image, extract_evidence, followup,
                              summarize_turns, consistency, score, check, draft_message, judge_faithfulness, json_retry
 knowledge/                   Drop reference .txt/.pdf here (theory PDF, problem statement); loaded into the knowledge base
 uploads/                     Employer files (uploads/<role_id>/<random>.<ext>), ignored by git
@@ -76,15 +79,15 @@ evals/judge.py               Faithfulness judge (ai-evaluation if importable, el
 evals/run_evals.py           Runs the whole pipeline on the 10 candidates, prints/saves the table
 evals/results/               eval_results.md/json (latest), eval_results_run1/run2 (earlier runs), databases and logs (ignored)
 
-tests/                       554 tests (last full run), all with fake LLM replies (no key needed):
+tests/                       657 tests (last full run), all with fake LLM replies (no key needed):
   test_health 4, test_database 15, test_llm 15, test_intake 40, test_scorecard 34, test_links 21, test_tracing 9,
   test_redaction 28, test_memory 18, test_interview 26, test_consistency 13, test_scoring 35, test_report 22,
-  test_messages 22, test_evals 17, test_safety 11, test_pages 26, test_consent 9, test_audit 20, test_review 21, test_message_templates 18, test_verify_github 47, test_channel 18, test_adaptive 32, test_fairness 25
+  test_messages 22, test_evals 17, test_safety 11, test_pages 26, test_consent 9, test_audit 20, test_review 21, test_message_templates 18, test_verify_github 47, test_channel 18, test_adaptive 32, test_fairness 25, test_voluntary 35, test_documents 33, test_background_check 30
 
 3. FRONTEND (page -> API calls)
 intake.html     -> POST /employer/intake (multipart: job fields, weights JSON, custom_fields JSON, files); links to brief.html
 brief.html      -> GET/PUT /employer/brief/{id}, POST /employer/generate/{id}, POST /employer/approve/{id}, POST /employer/link/{id}
-interview.html  -> (voice role: mic dictation, mic test and read-aloud with the browser SpeechRecognition/speechSynthesis; no audio is sent to the server; falls back to typing) (shows an AI badge and the notice from /info) GET /interview/{token}/info, POST /interview/{token}/consent|answer|resume|delete   (session key kept in localStorage)
+interview.html  -> (after the interview: optional details form -> POST /interview/{token}/voluntary) (voice role: mic dictation, mic test and read-aloud with the browser SpeechRecognition/speechSynthesis; no audio is sent to the server; falls back to typing) (shows an AI badge and the notice from /info) GET /interview/{token}/info, POST /interview/{token}/consent|answer|resume|delete   (session key kept in localStorage)
 dashboard.html  -> GET /report/{role}, POST /decision/{candidate}
 candidate.html  -> GET /report/{role}/{cand}, POST /decision/{cand}, POST /report/{role}/{cand}/rescore|delete,
                    POST /message/{cand}/draft, PUT /message/item/{id}, POST /message/item/{id}/approve
@@ -93,7 +96,7 @@ All employer pages send X-Employer-Token (from localStorage) through common.js. 
 4. BACKEND (method, path, input, output, handler)
 GET  /health                              none -> {"status":"ok"}                                  main.py
 GET  /                                    redirect to /app/index.html (so the bare server address opens the app)   main.py
-POST /employer/intake                     multipart form (+ channel "text"|"voice", default text, else 400) (+ optional custom_fields JSON [{name,value}], saved in conditions_json) + files -> {status:needs_info,questions} or {status:ok,role_id,files}   routes_employer.py / intake.py
+POST /employer/intake                     multipart form (+ channel "text"|"voice", default text, else 400; + physical_requirement, optional text up to 500 characters) (+ optional custom_fields JSON [{name,value}], saved in conditions_json) + files -> {status:needs_info,questions} or {status:ok,role_id,files}   routes_employer.py / intake.py
 POST /employer/generate/{role_id}         none -> plan {brief, scorecard, approved:false}; 404, 400, 502                  routes_employer.py / scorecard.py
 GET  /employer/brief/{role_id}            -> plan (brief/scorecard null until generated)
 PUT  /employer/brief/{role_id}            {brief, scorecard} -> plan with approved:false; 400 for invalid or unfair content
@@ -105,12 +108,19 @@ POST /interview/{token}/consent           {agree, display_name?, contact?, resum
 POST /interview/{token}/answer            {session_key, answer, retry?} -> view {done,state,question,message,minutes_left,transcript}
                                           400 bad input, 403 bad session, 409 finished, 503 + retry:true if the LLM failed (answer is saved)
 POST /interview/{token}/resume            {session_key} -> view (works after the link expires)
+POST /interview/{token}/voluntary         {session_key, age_band?, gender?, height_cm?, weight_kg?} -> {saved, fields_given}; 400 invalid or during the interview, 403 bad session; every field optional, "prefer_not_to_say" allowed; height/weight only if the role has a physical requirement
+POST /interview/{token}/document          [ENABLE_DOCUMENTS else 404] multipart {session_key, file (image, max 5 MB)} -> {readable, credential, issuer, year}; 400 bad file / during interview, 403 bad session, 503 reading failed
+POST /interview/{token}/background-check  [ENABLE_BACKGROUND_CHECK else 404] {session_key, agree, full_name?} -> {status: pending|declined}; 409 nothing waiting, 400 no name, 503 provider not configured
 POST /interview/{token}/delete            {session_key} -> {deleted:true}; removes the candidate and all their data
 GET  /report/{role_id}                    -> ranked list (labels "Candidate #id", final, coverage, confidence, flags, decision, review_open, message_pending)   routes_report.py
-GET  /report/{role_id}/fairness          [ENABLE_FAIRNESS, else 404] -> {n, enough, min, pass_score, qualities:[{quality,name,n_scored,shown,average,coverage,pass_rate}], overall, last_snapshot, drift:[{quality,kind,note}], note}   routes_report.py / fairness.py
+GET  /report/{role_id}/fairness          [ENABLE_FAIRNESS, else 404] -> {n, enough, min, pass_score, qualities:[{quality,name,n_scored,shown,average,coverage,pass_rate}], overall, last_snapshot, drift:[{quality,kind,note}], cohorts:[{dimension,label,groups:[{value,label,n_scored,average,pass_rate}],hidden_groups}], cohort_flags:[{dimension,group,kind gap|four_fifths,note}], note}   routes_report.py / fairness.py
 POST /report/{role_id}/fairness/snapshot  [flag] {by_human?} -> {id, n}; 409 under 5 scored candidates
 GET  /report/{role_id}/audit              [?candidate_id=] -> {role_id, entries:[{actor, actor_label, action, model, prompt_version, inputs_hash, output, created_at, candidate_id}]}, newest first   routes_report.py / audit.py
 GET  /report/{role_id}/reviews            [?status=open|closed|all] -> {threshold, items:[{id, candidate_id, label, reasons[], status, close_reason, final_percent, coverage, confidence, flags, trail[]}]}   routes_report.py / review.py
+GET  /report/{role_id}/{candidate_id}/documents      [ENABLE_DOCUMENTS else 404] -> {candidate_id, documents:[{id, doc_type, credential, issuer, year, readable, claim_match found_in_resume|not_in_resume|unclear}]}
+GET  /report/{role_id}/{candidate_id}/background-check   [ENABLE_BACKGROUND_CHECK else 404] -> {check: {status requested|declined|pending|clear|needs_review|failed, provider, requested_by}|null}
+POST /report/{role_id}/{candidate_id}/background-check   {by_human?} -> asks for a check; 409 unless the latest decision is shortlist, or if one exists
+POST /report/{role_id}/{candidate_id}/background-check/refresh -> asks the provider for the result; 409 if the candidate has not agreed
 GET  /report/{role_id}/{candidate_id}/verification   [ENABLE_VERIFICATION, else 404] -> {candidate_id, github_url, result:{status ok|no_profile|rate_limited|error|no_link, checked_at, summary, claims:[{skill, quote, label verified|claimed|unverified, evidence}]}|null}   routes_report.py / verify_github.py
 POST /report/{role_id}/{candidate_id}/verification  [flag] -> {status:"checking"} (background re-check; 409 if no GitHub link)
 GET  /report/{role_id}/{candidate_id}     -> qualities with score/reason/quotes/turns/checker, flags, original details, transcript, decisions
@@ -127,7 +137,7 @@ Access: /employer, /report, /decision, /message need X-Employer-Token == EMPLOYE
 Same as section 4. Callers: the frontend pages in section 3, the tests, and evals/run_evals.py (calls the Python functions directly, not HTTP).
 
 6. DATABASE / STORAGE (SQLite, db/database.py)
-roles(id,title,brief_json,conditions_json,metrics_json,approved,created_at,channel text|voice)        intake, scorecard, links, report
+roles(id,title,brief_json,conditions_json,metrics_json,approved,created_at,channel text|voice,physical_requirement)        intake, scorecard, links, report
 role_files(id,role_id,type,path,extracted_text)                                     intake, scorecard, memory
 scorecards(id,role_id,qualities_json,weights_json,question_plan_json)               scorecard, interview, report
 links(token,role_id,expires_at,max_uses,used_count)                                 links, interview
@@ -143,6 +153,12 @@ verifications(id,candidate_id,source,status,summary_json,claims_json,checked_at)
                                                                                      verify_github.py writes (after the interview, background; or POST .../verification); GET .../verification reads. Never read by scoring. Deleted with the candidate.
 review_items(id,role_id,candidate_id,reasons_json,status open|closed,decision_id,close_reason,created_at,closed_at)
                                                                                      review.py (after scoring in pipeline.py; closed by POST /decision). Deleted with the candidate.
+documents(id,candidate_id,doc_type,credential,issuer,year,readable,claim_match,created_at)
+                                                                                     documents.py writes (candidate upload route), GET .../documents reads. No picture is stored. Deleted with the candidate.
+background_checks(id,candidate_id,requested_by,status,provider,reference,created_at,updated_at)
+                                                                                     background_check.py; no name or other identifier is stored, only the provider reference and status. Deleted with the candidate (the audit rows stay).
+voluntary_profiles(id,candidate_id UNIQUE,age_band,gender,height_cm,weight_kg,created_at)
+                                                                                     voluntary.save (POST /interview/{token}/voluntary, only after the interview); read by fairness.cohort_stats (group totals) and routes_report._physical (height/weight, only when the role asks). Never by scoring, review or messages. Deleted with the candidate.
 fairness_snapshots(id,role_id,n,stats_json,created_at)
                                                                                      fairness.save_snapshot writes (numbers per quality only, no candidate ids); fairness.report reads. Deleted with the role.
 audit_log(id,role_id,candidate_id,actor,actor_label,action,model,prompt_version,inputs_hash,output_json,created_at)
@@ -161,10 +177,12 @@ Interview: interview.html -> POST consent (creates candidate, resume saved + red
           -> POST answer: save the raw answer FIRST -> injection check -> redact the answer -> LLM extracts quotes -> quotes kept only if word-for-word
           in the answer -> evidence rows -> if the stage's main quality is thin: up to 2 follow-ups (memory pack + redacted last turns), else next question
           -> after the last stage (or 30 minutes): status completed -> background pipeline
-Fairness: (flag on) fairness.html -> GET /report/{role}/fairness -> fairness.compute_stats (scores of status=scored candidates, hidden under 5) + drift_flags (+ last snapshot); Save snapshot -> POST .../fairness/snapshot -> fairness_snapshots + audit row. No demographic data exists in the app.
+Fairness: (flag on) fairness.html -> GET /report/{role}/fairness -> fairness.compute_stats (scores of status=scored candidates, hidden under 5) + drift_flags (+ last snapshot); Save snapshot -> POST .../fairness/snapshot -> fairness_snapshots + audit row. Groups (age band, gender) come from voluntary_profiles; a group needs 10 scored candidates; gap > 0.5 points or pass rate < 80% of the best group is flagged; hidden groups never enter a comparison.
 Adaptive: (flag on) handle_answer saves last_strengths -> _advance, when the stage's main quality is thin -> adaptive.pick_followup (bank, unused id, depth by strength) -> asked_followups in progress_json + audit row followup_selected (id, level). Empty bank or flag off -> the old LLM follow-up. Core questions and the same-questions eval are unchanged.
 Review:   after scoring, review.evaluate opens an item if final < threshold, no score, a low-confidence score, or a checker rejection -> reviews.html -> POST /decision with reason closes it. Nothing rejects anyone.
 Voice:    intake.html channel toggle -> roles.channel -> /info + every view carry channel -> interview.html shows voice tools; the browser may send audio to its vendor (said in the notice); the server only gets text.
+Documents:(flag on) interview ends -> interview.html file picker -> POST /interview/{token}/document -> documents.add_document (image check by first bytes, vision model, picture discarded) -> documents row -> candidate.html. Never scored.
+Background: (flag on) employer shortlists (POST /decision) -> POST .../background-check (status requested) -> candidate sees it after the interview and agrees with a legal name or declines -> provider.start (name not stored) -> employer refreshes -> status. Information only; audit rows for every step.
 Verify:   (flag on) consent stores github_url -> interview ends -> background verify_candidate: GitHub API (httpx, api.github.com only) + LLM claimed skills (redacted resume, quote-checked) -> verifications -> candidate.html chips. Never scored.
 Pipeline: pipeline.run_for_candidate -> consistency.run_consistency (flags with two verified quotes) -> scoring.score_candidate:
           valid_evidence (quotes re-checked against the redacted transcript) -> scorer, one call per quality -> rules (cite own evidence, reason ids ok)
@@ -180,7 +198,7 @@ LLM: Superlinked SIE Serverless, OpenAI-style API, base https://api.superlinked.
      the whole interview/consistency/scoring pipeline (evals/run_evals.py, 3 real runs), and an HTTP end-to-end run.
      NOT checked: reading a real photo of job notes (only a plain red image and scripted text were sent).
 GitHub: public REST API https://api.github.com (verify_github.py), optional GITHUB_TOKEN. Not verified against the live API (tests use a fake transport).
-Settings (.env, names only): ENABLE_FAIRNESS, ENABLE_ADAPTIVE, REVIEW_SCORE_THRESHOLD, RESPONSE_TIMELINE_DAYS, ENABLE_VERIFICATION, GITHUB_TOKEN, LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, EMPLOYER_TOKEN, FI_API_KEY, FI_SECRET_KEY, FI_PROJECT_NAME, FI_TRACING, DEMO_MODE, HIRING_DB_PATH.
+Settings (.env, names only): ENABLE_DOCUMENTS, ENABLE_BACKGROUND_CHECK, BACKGROUND_PROVIDER, ENABLE_FAIRNESS, ENABLE_ADAPTIVE, REVIEW_SCORE_THRESHOLD, RESPONSE_TIMELINE_DAYS, ENABLE_VERIFICATION, GITHUB_TOKEN, LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, EMPLOYER_TOKEN, FI_API_KEY, FI_SECRET_KEY, FI_PROJECT_NAME, FI_TRACING, DEMO_MODE, HIRING_DB_PATH.
 Future AGI tracing (traceAI-openai, fi-instrumentation-otel): optional, only with both FI keys. Not verified against a live Future AGI account.
 ai-evaluation: does not install on Python 3.14 (litellm -> fastuuid). evals/judge.py tries it and falls back to a local LLM judge. The fallback is what ran.
 Email/calendar: not used. The app never sends messages.
@@ -212,3 +230,5 @@ Phase 6 (channel + dictation): roles.channel (migrated, default text), intake.ht
 Phase 7 (adaptive follow-ups, flag ENABLE_ADAPTIVE): data/question_bank.json, adaptive.py, hook in interview.py, tests/test_adaptive.py. Not verified with a real LLM run or the 10-candidate evals.
 Phase 8 (fairness report, flag ENABLE_FAIRNESS): fairness.py, fairness_snapshots table, GET /report/{role}/fairness, POST .../fairness/snapshot, fairness.html, tests/test_fairness.py. Pass score 3.0 and the drift limits are my assumptions (constants at the top of fairness.py). Stats only, no demographic cohorts.
 All 8 phases built. Full run: 554 tests pass.
+Voluntary details: voluntary.py, voluntary_profiles table, roles.physical_requirement, notice point Optional details (CONSENT_VERSION now 2026-01-v2), POST /interview/{token}/voluntary, optional form in interview.html, physical requirement field in intake.html, group tables and flags in the fairness report, height/weight line on candidate.html (only for roles that ask). 593 tests pass. Age band and gender are never shown on any employer candidate view and never reach scoring. Not verified in a real browser.
+Document reading (ENABLE_DOCUMENTS) and background-check adapter (ENABLE_BACKGROUND_CHECK) built: documents.py, background_check.py, tables documents + background_checks, prompt read_document, candidate and employer routes, sections in interview.html and candidate.html, notice paragraphs (+docs, +bgcheck). 657 tests pass. NOT verified: reading a real certificate photo, any real background-check provider (only a mock exists), the pages in a real browser.

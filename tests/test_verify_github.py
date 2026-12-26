@@ -230,7 +230,7 @@ def test_scorer_never_sees_the_github_link_and_scores_do_not_change(conn, scorin
 def test_flag_off_hides_the_field_and_ignores_a_link(client, conn, token, monkeypatch):
     monkeypatch.delenv("ENABLE_VERIFICATION", raising=False)
     info = client.get(f"/interview/{token}/info").json()
-    assert info["verification_enabled"] is False and len(info["notice"]["points"]) == 5
+    assert info["verification_enabled"] is False and len(info["notice"]["points"]) == 6
     client.post(f"/interview/{token}/consent", json={"agree": True, "github_url": "https://github.com/octocat"})
     assert list_rows(conn, "candidates")[0]["github_url"] is None
 

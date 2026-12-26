@@ -158,7 +158,7 @@ def test_no_movement_means_no_snapshot_flag(conn, role_id):
 
 def test_report_without_snapshot_or_enough_data(conn, role_id):
     report = fairness.report(conn, role_id)
-    assert report["last_snapshot"] is None and report["drift"] == [] and "No demographic data" in report["note"]
+    assert report["last_snapshot"] is None and report["drift"] == [] and "never used for scoring" in report["note"]
 
 
 # ---- routes and the flag ----

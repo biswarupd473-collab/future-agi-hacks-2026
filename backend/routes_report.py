@@ -8,7 +8,7 @@ import sqlite3
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException
 
-from backend import audit, fairness, messages, review, scorecard, scoring, verify_github
+from backend import audit, background_check, documents, fairness, messages, review, scorecard, scoring, verify_github, voluntary
 from backend.deps import get_db, open_db, require_employer
 from backend.pipeline import run_for_candidate
 from backend.qualities import CANDIDATE_QUALITIES, QUALITIES
@@ -51,6 +51,13 @@ def _latest_decision(conn: sqlite3.Connection, candidate_id: int) -> dict | None
     return decisions[-1] if decisions else None
 
 
+def _physical(conn: sqlite3.Connection, candidate: dict) -> dict | None:
+    """Volunteered height and weight, shown only for a role with a physical requirement. Never scored."""
+    role = get_row(conn, "roles", candidate["role_id"])
+    profile = voluntary.get(conn, candidate["id"])
+    if not role["physical_requirement"] or not profile:
+        return None
+    return {"requirement": role["physical_requirement"], "height_cm": profile["height_cm"], "weight_kg": profile["weight_kg"]}
 def _open_review(conn: sqlite3.Connection, candidate_id: int) -> dict | None:
     """The candidate's open review item with reason codes as a list, or None."""
     item = review.open_item(conn, candidate_id)
@@ -173,6 +180,9 @@ def candidate_report(role_id: int, candidate_id: int, conn: sqlite3.Connection =
                      "resume": candidate["original_text"], "github_url": candidate["github_url"]},
         "transcript": [{"turn_no": t["turn_no"], "speaker": t["speaker"], "state": t["state"], "text": t["text"]}
                        for t in list_rows(conn, "interview_turns", candidate_id=candidate_id)],
+        # Only height and weight, and only when the role states a physical requirement. Age band and gender are
+        # never shown here; they are counted in the fairness report only.
+        "physical": _physical(conn, candidate),
         "decision": _latest_decision(conn, candidate_id),
         "review": _open_review(conn, candidate_id),
         "decisions": list_rows(conn, "decisions", candidate_id=candidate_id),
@@ -280,3 +290,64 @@ def run_verification(role_id: int, candidate_id: int, background: BackgroundTask
         raise HTTPException(status_code=409, detail="This candidate did not give a GitHub link.")
     background.add_task(_verify, candidate_id)
     return {"candidate_id": candidate_id, "status": "checking"}
+
+
+@router.get("/report/{role_id}/{candidate_id}/documents")
+def candidate_documents(role_id: int, candidate_id: int, conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """Details read from the degree or certificate pictures the candidate chose to upload (employer only, never scored).
+    Each item: doc_type, credential, issuer, year, readable, claim_match (found_in_resume, not_in_resume or unclear).
+    "not_in_resume" only means the resume does not use those words. 404 when ENABLE_DOCUMENTS is off.
+    """
+    if not documents.enabled():
+        raise HTTPException(status_code=404, detail="Document reading is switched off (ENABLE_DOCUMENTS).")
+    _candidate_or_404(conn, role_id, candidate_id)
+    return {"candidate_id": candidate_id, "documents": documents.list_documents(conn, candidate_id)}
+
+
+BACKGROUND_STATUS = {"not_found": 404, "not_shortlisted": 409, "exists": 409, "bad_state": 409, "bad_input": 400}
+
+
+def _background_on() -> None:
+    if not background_check.enabled():
+        raise HTTPException(status_code=404, detail="Background checks are switched off (ENABLE_BACKGROUND_CHECK).")
+
+
+def _background_error(error: background_check.BackgroundError) -> HTTPException:
+    return HTTPException(status_code=BACKGROUND_STATUS.get(error.kind, 503), detail=str(error))
+
+
+@router.get("/report/{role_id}/{candidate_id}/background-check")
+def background_status(role_id: int, candidate_id: int, conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """The status of the candidate's background check: requested, declined, pending, clear, needs_review or failed (or null).
+    A result is information for a person. It never changes a score and never rejects anyone.
+    """
+    _background_on()
+    _candidate_or_404(conn, role_id, candidate_id)
+    return {"candidate_id": candidate_id, "check": background_check.current(conn, candidate_id)}
+
+
+@router.post("/report/{role_id}/{candidate_id}/background-check")
+def request_background_check(role_id: int, candidate_id: int, payload: dict = Body(default={}),
+                             conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """Ask for a background check. Input: optional {"by_human": "Name"}. The candidate is asked next and nothing runs
+    until they agree. Errors: 409 unless the latest decision is "shortlist", or if a check already exists.
+    """
+    _background_on()
+    _candidate_or_404(conn, role_id, candidate_id)
+    try:
+        check = background_check.request_check(conn, candidate_id, str(payload.get("by_human") or "employer"))
+    except background_check.BackgroundError as error:
+        raise _background_error(error)
+    return {"candidate_id": candidate_id, "check": check}
+
+
+@router.post("/report/{role_id}/{candidate_id}/background-check/refresh")
+def refresh_background_check(role_id: int, candidate_id: int, conn: sqlite3.Connection = Depends(get_db)) -> dict:
+    """Ask the provider for the latest result of a check the candidate agreed to."""
+    _background_on()
+    _candidate_or_404(conn, role_id, candidate_id)
+    try:
+        check = background_check.refresh(conn, candidate_id)
+    except background_check.BackgroundError as error:
+        raise _background_error(error)
+    return {"candidate_id": candidate_id, "check": check}

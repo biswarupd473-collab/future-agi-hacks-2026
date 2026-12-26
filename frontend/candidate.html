@@ -34,6 +34,17 @@
       <p class="hint">"Verified" means a public repository supports the claim. "Unverified" only means it was not seen there. "Claimed" means GitHub was not read. None of this changes a score.</p>
       <div id="verification-body"></div>
     </div>
+    <div id="documents" hidden>
+      <h2>Degree or certificate pictures (read by AI, never scored)</h2>
+      <p class="hint">The picture is not stored. "Not in resume" only means the resume does not use the same words. Nothing here says whether a document is genuine.</p>
+      <div id="documents-body"></div>
+    </div>
+    <div id="bgcheck" hidden>
+      <h2>Background check (never scored, never decides alone)</h2>
+      <p id="bg-text" class="note"></p>
+      <button id="bg-request">Ask for a background check</button> <button id="bg-refresh">Get latest result</button>
+      <span id="bg-msg" class="note"></span>
+    </div>
     <h2>Message to the candidate (you approve before anything is shared)</h2>
     <p>
       <select id="kind">
@@ -47,6 +58,10 @@
       <textarea id="message-text" rows="8"></textarea>
       <p><button id="save-msg">Save edits</button> <button id="approve-msg">Approve</button>
          <button id="copy-msg" disabled>Copy</button> <span id="msg-status" class="note"></span></p>
+    </div>
+    <div id="physical" hidden>
+      <h2>Volunteered height and weight (never scored)</h2>
+      <p id="physical-text" class="note"></p>
     </div>
     <h2>Original details (shown only after scoring)</h2>
     <div id="original" class="card"></div>
@@ -70,6 +85,8 @@
   let reportData = null;   // the last loaded report, so the decision buttons know if a review reason is needed
 function render(d) {
   reportData = d;
+  document.getElementById("physical").hidden = !d.physical;
+  if (d.physical) document.getElementById("physical-text").textContent = "Job requirement: " + d.physical.requirement + ". Height: " + (d.physical.height_cm || "not given") + " cm. Weight: " + (d.physical.weight_kg || "not given") + " kg. This is shown for your information only and does not change any score.";
     document.getElementById("title").textContent = d.label;
     document.getElementById("summary").textContent = d.final === null
       ? "INSUFFICIENT EVIDENCE for a final score. Status: " + d.status
@@ -131,8 +148,45 @@ async function loadVerification() {
     document.getElementById("verification").hidden = false;
   } catch (e) { document.getElementById("verification").hidden = true; }
 }
+// Degree/certificate details. A 404 means the feature is off, so the section stays hidden.
+const MATCH_TEXT = { found_in_resume: "mentioned in the resume", not_in_resume: "not in the resume", unclear: "could not be compared" };
+async function loadDocuments() {
+  try {
+    const data = await employerJson(`/report/${roleId}/${candidateId}/documents`);
+    const box = document.getElementById("documents-body");
+    box.replaceChildren();
+    if (!data.documents.length) box.appendChild(h("p", "No document was uploaded.", "note"));
+    data.documents.forEach((d) => box.appendChild(h("p", d.readable
+      ? [d.credential || "credential not read", d.issuer, d.year].filter(Boolean).join(", ") + " (" + MATCH_TEXT[d.claim_match] + ")"
+      : "A document was uploaded but could not be read clearly.")));
+    document.getElementById("documents").hidden = false;
+  } catch (e) { document.getElementById("documents").hidden = true; }
+}
+// Background check status. A 404 means the feature is off.
+const BG_TEXT = { requested: "Requested. Waiting for the candidate to agree.", declined: "The candidate declined.",
+  pending: "Agreed. Waiting for the result.", clear: "Result: clear.", needs_review: "Result: needs a person to look. This is information, not a verdict.",
+  failed: "The check failed to complete." };
+async function loadBackground() {
+  try {
+    const data = await employerJson(`/report/${roleId}/${candidateId}/background-check`);
+    document.getElementById("bg-text").textContent = data.check ? BG_TEXT[data.check.status] + " Provider: " + (data.check.provider || "none yet") : "No background check was requested.";
+    document.getElementById("bg-request").hidden = !!data.check && data.check.status !== "declined";
+    document.getElementById("bg-refresh").hidden = !data.check || ["requested", "declined"].includes(data.check.status);
+    document.getElementById("bgcheck").hidden = false;
+  } catch (e) { document.getElementById("bgcheck").hidden = true; }
+}
+async function backgroundAction(url) {
+  const note = document.getElementById("bg-msg");
+  try {
+    await employerJson(url, json("POST", { by_human: localStorage.getItem("decider") || "employer" }));
+    note.textContent = "";
+    loadBackground();
+  } catch (e) { note.className = "error"; note.textContent = e.message; }
+}
+document.getElementById("bg-request").addEventListener("click", () => backgroundAction(`/report/${roleId}/${candidateId}/background-check`));
+document.getElementById("bg-refresh").addEventListener("click", () => backgroundAction(`/report/${roleId}/${candidateId}/background-check/refresh`));
 async function load() {
-    try { render(await employerJson(`/report/${roleId}/${candidateId}`)); loadVerification(); } catch (e) { fail(e); }
+    try { render(await employerJson(`/report/${roleId}/${candidateId}`)); loadVerification(); loadDocuments(); loadBackground(); } catch (e) { fail(e); }
   }
 
   document.querySelectorAll("button[data-d]").forEach((b) => b.onclick = async () => {

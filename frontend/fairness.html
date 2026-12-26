@@ -27,6 +27,10 @@
     </table>
     <h2>Drift notes</h2>
     <div id="drift"></div>
+    <h2>Groups (optional, self-reported)</h2>
+    <p class="hint">Age band and gender are optional and never used for scoring. A group appears only from 10 scored candidates.</p>
+    <div id="cohorts"></div>
+    <div id="cohort-flags"></div>
     <p><button id="snapshot">Save a snapshot now</button> <span id="snapshot-status" class="note"></span></p>
     <p id="last" class="hint"></p>
   </div>
@@ -62,6 +66,20 @@
     });
     const drift = document.getElementById("drift");
     drift.replaceChildren(...(data.drift.length ? data.drift.map((d) => h("div", d.note, "flag")) : [h("p", "No drift found.", "note")]));
+    const cohorts = document.getElementById("cohorts");
+    cohorts.replaceChildren(...data.cohorts.map((c) => {
+      const box = h("div");
+      box.appendChild(h("h3", c.label));
+      if (!c.groups.length) { box.appendChild(h("p", "No group has 10 scored candidates yet." + (c.hidden_groups ? " (" + c.hidden_groups + " smaller group(s) hidden)" : ""), "note")); return box; }
+      const table = h("table"); const head = h("tr");
+      ["Group", "Scored", "Average (0-5)", "Pass rate"].forEach((name) => head.appendChild(h("th", name)));
+      table.appendChild(head);
+      c.groups.forEach((g) => { const tr = h("tr"); [g.label, g.n_scored, g.average, percent(g.pass_rate)].forEach((v) => tr.appendChild(h("td", v))); table.appendChild(tr); });
+      box.appendChild(table);
+      if (c.hidden_groups) box.appendChild(h("p", c.hidden_groups + " smaller group(s) hidden.", "hint"));
+      return box;
+    }));
+    document.getElementById("cohort-flags").replaceChildren(...data.cohort_flags.map((f) => h("div", f.note, "flag")));
     document.getElementById("last").textContent = data.last_snapshot
       ? "Last snapshot: " + data.last_snapshot.created_at + " (" + data.last_snapshot.n + " candidates)." : "No snapshot saved yet.";
   }

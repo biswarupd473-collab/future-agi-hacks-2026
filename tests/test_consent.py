@@ -45,14 +45,14 @@ def test_notice_has_version_and_all_required_points():
     notice = consent.get_notice()
     headings = [p["heading"] for p in notice["points"]]
     assert notice["version"] == consent.CONSENT_VERSION
-    assert headings == ["AI is used", "What is recorded", "How long it is kept", "Human review", "Delete your data"]
+    assert headings == ["AI is used", "What is recorded", "How long it is kept", "Human review", "Optional details", "Delete your data"]
     assert all(p["text"].strip() for p in notice["points"])
 
 
 def test_info_route_returns_the_notice(client, token):
     data = client.get(f"/interview/{token}/info").json()
     assert data["notice"]["version"] == consent.CONSENT_VERSION
-    assert len(data["notice"]["points"]) == 5
+    assert len(data["notice"]["points"]) == 6
 
 
 def test_info_route_still_rejects_an_invalid_link(client):

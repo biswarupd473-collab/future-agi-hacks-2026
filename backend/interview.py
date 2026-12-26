@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from backend import adaptive, audit, consent, memory, scorecard, verify_github
+from backend import adaptive, audit, background_check, consent, documents, memory, scorecard, verify_github, voluntary
 from backend.links import LinkError, consume_use
 from backend.llm import LLMError, call_llm, call_llm_json, load_prompt
 from backend.qualities import CANDIDATE_QUALITIES, STATE_QUALITIES
@@ -139,7 +139,8 @@ def start_interview(conn: sqlite3.Connection, link: dict, agree: bool, display_n
         raise InterviewError("consent", "Please tick the box to agree before starting.")
     github_on = verify_github.enabled()
     voice_on = role_channel(conn, link["role_id"]) == "voice"
-    if notice_version and notice_version != consent.version(github_on, voice_on):
+    docs_on, background_on = documents.enabled(), background_check.enabled()
+    if notice_version and notice_version != consent.version(github_on, voice_on, docs_on, background_on):
         raise InterviewError("bad_input", "The privacy notice was updated. Please reload the page and read it again.")
     if len(resume_text) > MAX_RESUME_CHARS:
         raise InterviewError("bad_input", f"Your background text is too long (limit {MAX_RESUME_CHARS} characters).")
@@ -158,7 +159,7 @@ def start_interview(conn: sqlite3.Connection, link: dict, agree: bool, display_n
     now = _now().isoformat()
     candidate_id = insert_row(conn, "candidates", {
         "role_id": link["role_id"], "consent": 1, "status": "in_progress", "session_hash": hash_key(session_key),
-        "consent_version": consent.version(github_on, voice_on), "consent_at": now, "started_at": now,
+        "consent_version": consent.version(github_on, voice_on, docs_on, background_on), "consent_at": now, "started_at": now,
         "github_url": github_url or None,
         "display_name": display_name.strip() or None, "contact": contact.strip() or None})
     save_candidate_text(conn, candidate_id, resume_text,
@@ -196,6 +197,9 @@ def view(conn: sqlite3.Connection, candidate_id: int, message: str = "") -> dict
         "message": message or (CLOSING_MESSAGE if done else ""),
         "minutes_left": 0 if done else minutes_left(candidate),
         "channel": role_channel(conn, candidate["role_id"]),
+        "voluntary": voluntary.options(get_row(conn, "roles", candidate["role_id"])),
+        "documents_enabled": documents.enabled(),
+        "background_check_waiting": background_check.enabled() and background_check.waiting_for_candidate(conn, candidate_id),
         "transcript": [{"speaker": t["speaker"], "text": t["text"]} for t in turns],
     }
 

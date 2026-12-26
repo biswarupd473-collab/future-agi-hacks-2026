@@ -42,8 +42,8 @@ def test_pages_call_only_existing_api_routes(name):
 
 def test_interview_page_posts_only_to_existing_candidate_routes():
     source = (FRONTEND / "interview.html").read_text(encoding="utf-8")
-    names = set(re.findall(r"post\(\"(\w+)\"", source))
-    assert names == {"consent", "answer", "resume", "delete"}
+    names = set(re.findall(r"post\(\"([\w-]+)\"", source))
+    assert names == {"consent", "answer", "resume", "delete", "voluntary", "background-check"}
     for name in names:
         assert any(p.match(f"/interview/token/{name}") for p in route_paths()), name
 

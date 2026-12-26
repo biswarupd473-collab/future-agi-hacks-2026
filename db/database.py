@@ -169,6 +169,45 @@ CREATE TABLE IF NOT EXISTS fairness_snapshots (
     stats_json TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Optional self-reported details. Kept apart from scoring: no scorer, review, message or report-page code reads age_band or gender.
+-- They are only counted in group totals by backend/fairness.py. Deleted with the candidate.
+CREATE TABLE IF NOT EXISTS voluntary_profiles (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_id INTEGER NOT NULL UNIQUE REFERENCES candidates(id) ON DELETE CASCADE,
+    age_band     TEXT,
+    gender       TEXT,
+    height_cm    REAL,
+    weight_kg    REAL,
+    created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Details read from a degree or certificate picture. The picture itself is never stored. Employer-only, never scored.
+CREATE TABLE IF NOT EXISTS documents (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_id INTEGER NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+    doc_type     TEXT,
+    credential   TEXT,
+    issuer       TEXT,
+    year         TEXT,
+    readable     INTEGER NOT NULL DEFAULT 1,
+    claim_match  TEXT NOT NULL DEFAULT 'unclear' CHECK (claim_match IN ('found_in_resume', 'not_in_resume', 'unclear')),
+    created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Background checks: asked for by a person after a shortlist decision, and only run after the candidate agrees.
+-- No name, date of birth or other identifier is stored here, only the provider's reference and a result code.
+CREATE TABLE IF NOT EXISTS background_checks (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_id INTEGER NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+    requested_by TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'requested'
+                 CHECK (status IN ('requested', 'declined', 'pending', 'clear', 'needs_review', 'failed')),
+    provider     TEXT,
+    reference    TEXT,
+    created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at   TEXT
+);
 """
 
 
@@ -179,7 +218,7 @@ MIGRATIONS = [
     ("candidates", "contact", "TEXT"), ("scores", "evidence_ids", "TEXT"),
     ("scores", "checker_note", "TEXT"),
     ("candidates", "consent_version", "TEXT"), ("candidates", "consent_at", "TEXT"),
-    ("candidates", "github_url", "TEXT"), ("roles", "channel", "TEXT NOT NULL DEFAULT 'text'"),
+    ("candidates", "github_url", "TEXT"), ("roles", "channel", "TEXT NOT NULL DEFAULT 'text'"), ("roles", "physical_requirement", "TEXT"),
 ]
 
 

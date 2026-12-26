@@ -142,7 +142,7 @@ def test_info_shows_only_the_title_and_the_notice(client, approved_role):
     token = client.post(f"/employer/link/{approved_role}").json()["token"]
     data = client.get(f"/interview/{token}/info").json()
     # No brief, scorecard or weights; only the title, time and the public AI-use notice.
-    assert set(data) == {"title", "minutes", "notice", "verification_enabled", "channel"}
+    assert set(data) == {"title", "minutes", "notice", "verification_enabled", "channel", "documents_enabled"}
     assert data["title"] == "Club member" and data["minutes"] == 30
 
 

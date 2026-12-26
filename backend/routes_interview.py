@@ -5,11 +5,11 @@
 import sqlite3
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
-from backend import audit, consent, interview, verify_github
+from backend import audit, background_check, consent, documents, interview, verify_github, voluntary
 from backend.deps import get_db, open_db
 from backend.links import LinkError, check_link
 from db.database import delete_row, get_row
@@ -61,7 +61,8 @@ def interview_info(token: str, conn: sqlite3.Connection = Depends(get_db)):
     github = verify_github.enabled()
     channel = interview.role_channel(conn, link["role_id"])
     return {"title": role["title"], "minutes": 30, "channel": channel, "verification_enabled": github,
-            "notice": consent.get_notice(github, channel == "voice")}
+            "documents_enabled": documents.enabled(),
+            "notice": consent.get_notice(github, channel == "voice", documents.enabled(), background_check.enabled())}
 
 
 # ---- Taking the interview (Prompt 7) ----
@@ -83,6 +84,13 @@ class AnswerBody(BaseModel):
     retry: bool = False
 
 
+class VoluntaryBody(BaseModel):
+    """Optional details. Every field may be left out or set to "prefer_not_to_say"."""
+    session_key: str
+    age_band: str | None = None
+    gender: str | None = None
+    height_cm: float | None = None
+    weight_kg: float | None = None
 class SessionBody(BaseModel):
     """Just the session key, for resuming or deleting."""
     session_key: str
@@ -172,6 +180,82 @@ def resume_interview(token: str, body: SessionBody, conn: sqlite3.Connection = D
     except interview.InterviewError as error:
         return _interview_error(error)
     return interview.view(conn, candidate["id"])
+
+
+@router.post("/{token}/voluntary")
+def save_voluntary(token: str, body: VoluntaryBody, conn: sqlite3.Connection = Depends(get_db)):
+    """After the interview, the candidate may add optional details (age band, gender, and height and weight when the
+    role needs them). They are counted in group totals only; they never reach scoring or the decision.
+    Output: {"saved": true, "fields_given": n}. Errors: 400 for invalid values, 403 for a bad session.
+    """
+    link = _link_or_error(conn, token, must_be_open=False)
+    if isinstance(link, JSONResponse):
+        return link
+    try:
+        candidate = interview.find_candidate(conn, link, body.session_key)
+        result = voluntary.save(conn, candidate["id"], body.age_band, body.gender, body.height_cm, body.weight_kg)
+    except interview.InterviewError as error:
+        return _interview_error(error)
+    except voluntary.VoluntaryError as error:
+        return JSONResponse({"detail": str(error)}, status_code=400)
+    # The log records only that details were given and how many, never their values.
+    audit.record(conn, actor="human", actor_label="candidate", action="voluntary_details", role_id=candidate["role_id"],
+                 candidate_id=candidate["id"], output={"fields_given": result["fields_given"]})
+    return result
+@router.post("/{token}/document")
+def upload_document(token: str, session_key: str = Form(...), file: UploadFile = File(...),
+                    conn: sqlite3.Connection = Depends(get_db)):
+    """After the interview the candidate may upload a picture of a degree or certificate (ENABLE_DOCUMENTS).
+    The picture is read in memory and never stored; only credential, issuer and year are kept, for the employer.
+    Output: {"readable", "credential", "issuer", "year"}. Errors: 404 when the feature is off, 400 for an unusable file,
+    403 for a bad session, 503 if the reading failed (nothing is stored).
+    """
+    if not documents.enabled():
+        return JSONResponse({"detail": "Document upload is switched off."}, status_code=404)
+    link = _link_or_error(conn, token, must_be_open=False)
+    if isinstance(link, JSONResponse):
+        return link
+    try:
+        candidate = interview.find_candidate(conn, link, session_key)
+    except interview.InterviewError as error:
+        return _interview_error(error)
+    data = file.file.read(documents.MAX_BYTES + 1)
+    try:
+        row = documents.add_document(conn, candidate["id"], file.filename or "", data)
+    except documents.DocumentError as error:
+        status = 503 if documents.READ_FAILED in str(error) else 400
+        return JSONResponse({"detail": str(error)}, status_code=status)
+    audit.record(conn, actor="human", actor_label="candidate", action="document_added", role_id=candidate["role_id"],
+                 candidate_id=candidate["id"], output={"document_id": row["id"], "readable": bool(row["readable"])})
+    return {"readable": bool(row["readable"]), "credential": row["credential"], "issuer": row["issuer"], "year": row["year"]}
+
+
+class BackgroundBody(BaseModel):
+    """The candidate answers a background check request. full_name is needed only to agree and is never stored."""
+    session_key: str
+    agree: bool
+    full_name: str = ""
+
+
+@router.post("/{token}/background-check")
+def answer_background_check(token: str, body: BackgroundBody, conn: sqlite3.Connection = Depends(get_db)):
+    """The candidate agrees to or declines a background check that an employer asked for after shortlisting them.
+    Output: {"status": "pending" | "declined"}. Errors: 404 when the feature is off, 409 when nothing is waiting,
+    400 for a missing name, 403 for a bad session, 503 when the provider is not configured.
+    """
+    if not background_check.enabled():
+        return JSONResponse({"detail": "Background checks are switched off."}, status_code=404)
+    link = _link_or_error(conn, token, must_be_open=False)
+    if isinstance(link, JSONResponse):
+        return link
+    try:
+        candidate = interview.find_candidate(conn, link, body.session_key)
+        check = background_check.answer(conn, candidate["id"], body.agree, body.full_name)
+    except interview.InterviewError as error:
+        return _interview_error(error)
+    except background_check.BackgroundError as error:
+        return JSONResponse({"detail": str(error)}, status_code={"bad_state": 409, "bad_input": 400}.get(error.kind, 503))
+    return {"status": check["status"]}
 
 
 @router.post("/{token}/delete")

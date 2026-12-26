@@ -52,7 +52,7 @@ tests folders, README for up to 3 recent own repositories; `GITHUB_TOKEN` is opt
 redacted resume are found by an LLM call and each needs a word-for-word quote. Labels: **verified** (a public repo uses that language),
 **unverified** (not seen there, which does not mean false) and **claimed** (GitHub was not read). The result is shown to the employer only
 on the candidate page. It is never given to the scorer, so blind scoring stays intact, and it never rejects anyone or lowers a score.
-Degree and certificate checks and background checks are not built.
+Degree and certificate pictures and background checks are separate, optional features (see below).
 ## Voice (dictation and read-aloud)
 The employer can pick the channel "typing, plus dictation and read-aloud" on the intake page. The candidate page then shows a
 microphone button, a microphone test and a "read questions aloud" switch. They use the browser's own speech recognition and speech
@@ -68,8 +68,28 @@ normal LLM follow-up is used. The 10-candidate evals have not been re-run with t
 `fairness.html?role=ID` shows, for scored candidates of one role, the average score, coverage and pass rate (3 out of 5 or more) per quality, and flags drift
 when a quality sits more than 0.75 points from the other qualities, or moved since the last saved snapshot (average over 0.5 points, coverage or pass rate over
 20 points). Nothing is shown below 5 candidates, and a quality with fewer than 5 scores is hidden. The pass score and the drift limits are my assumptions
-(constants in `backend/fairness.py`). No demographic data is collected, so the report cannot compare groups of people; it only checks that a quality's
-questions and scoring behave steadily. Voluntary demographic cohorts are not built.
+(constants in `backend/fairness.py`). The first part checks that a quality's questions and scoring behave steadily. 
+## Optional details: age band, gender, height and weight
+After the interview a candidate may add an **age band** and a **gender** (both optional, each with "prefer not to say"). If the employer wrote a
+**physical requirement** on the intake page (only for jobs that truly need it), the candidate may also share height and weight. None of this is
+scored, used in a decision, or given to any LLM. Age band and gender are never shown on any employer candidate view. They are only counted in the fairness
+report: a group appears from 10 scored candidates, and it is flagged when its average is over 0.5 points from the other groups or its pass rate is under
+80% of the best group (the "four-fifths rule"). Groups below 10 are hidden and never enter a comparison. Height and weight appear on the candidate page only
+for a role that asks for them, labelled as not scored. **Legal note:** collecting these details and using physical requirements can be regulated in your
+country. Check with a lawyer before real use; this is not legal advice.
+## Degree and certificate pictures (optional, `ENABLE_DOCUMENTS=1`)
+After the interview a candidate may upload a picture (PNG, JPG, GIF, WEBP, up to 5 MB, up to 3). The vision model reads the credential, issuer and year. The
+picture is read in memory and **never stored**; only those three details are kept, for the employer. The app compares the credential with the resume
+using plain word matching in code and shows "mentioned in the resume", "not in the resume" or "could not be compared". It does not say whether a document
+is genuine, never scores anything, and never gives the details to the scorer. The model reads the picture, so its name and numbers reach your LLM
+provider: the consent notice says so. Not verified with a real photo of a certificate.
+## Background checks (optional, `ENABLE_BACKGROUND_CHECK=1`)
+A person can ask for a background check only for a candidate whose latest decision is **shortlist**. Nothing runs until the candidate sees the request after the
+interview and agrees (with their legal name) or says no. The name goes to the provider and is **not stored**: the database keeps only the provider
+reference, a status (requested, declined, pending, clear, needs_review, failed) and the audit rows. A result is information for a person. It never changes a
+score, decides anything or reaches the scorer. **Only a mock provider exists** (it checks nothing: a name containing "review" gives needs_review, anything
+else gives clear). To use a real provider, add a class with `start()` and `fetch()` to `backend/background_check.py` and register it in `PROVIDERS`. Background
+checks are regulated in many countries (consent, notice before any adverse action, local law). Get legal advice before real use.
 ## How the agent avoids hallucinating
 
 The agent never scores from impressions. Every score must cite quotes that the candidate actually wrote, and the code
@@ -112,6 +132,8 @@ Settings in `.env` (names only here, never commit real values):
 | `ENABLE_VERIFICATION`, `GITHUB_TOKEN` | optional | Turn on GitHub verification; the token only raises the GitHub rate limit. |
 | `ENABLE_ADAPTIVE` | optional | Follow-ups come from the question bank (easier or harder). |
 | `ENABLE_FAIRNESS` | optional | Turn on the aggregate fairness report. |
+| `ENABLE_DOCUMENTS` | optional | Candidates may upload a degree or certificate picture after the interview. |
+| `ENABLE_BACKGROUND_CHECK`, `BACKGROUND_PROVIDER` | optional | Employers may request a background check for shortlisted candidates. Only `mock` exists. |
 
 ## Run
 

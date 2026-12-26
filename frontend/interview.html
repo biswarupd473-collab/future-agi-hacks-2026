@@ -46,8 +46,31 @@
       <p><button id="send">Send</button> <button id="retry" hidden>Retry</button>
          <span class="note">Up to 4000 characters.</span></p>
     </div>
-    <p><button id="delete" class="note">Delete my data</button></p>
-  </div>
+    <div id="voluntary" hidden>
+      <h2>Optional details</h2>
+      <p class="hint">You can skip all of this. These details are never used for scoring or for any decision. They are only counted in group totals so the employer can check the process is fair.</p>
+      <label>Age band <select id="v-age"></select></label>
+      <label>Gender <select id="v-gender"></select></label>
+      <div id="v-physical" hidden>
+        <p class="hint" id="v-physical-note"></p>
+        <label>Height in cm (optional) <input type="number" id="v-height" min="100" max="250" step="0.1"></label>
+        <label>Weight in kg (optional) <input type="number" id="v-weight" min="25" max="300" step="0.1"></label>
+      </div>
+      <p><button id="v-save">Save optional details</button> <span id="v-status" class="note"></span></p>
+    </div>
+    <div id="documents" hidden>
+      <h2>Add a degree or certificate (optional)</h2>
+      <p class="hint">An AI model reads the credential, issuer and year from your picture. The picture is not stored. Only those details are kept, and only the employer sees them. They never change a score.</p>
+      <input type="file" id="doc-file" accept="image/png,image/jpeg,image/gif,image/webp">
+      <button id="doc-send">Upload and read</button> <span id="doc-status" class="note"></span>
+    </div>
+    <div id="bgcheck" hidden>
+      <h2>Background check request</h2>
+      <p>The employer has shortlisted you and asks for a background check. It runs only if you agree, and you can say no. We do not keep your name; only a result code is stored. A result never decides anything alone.</p>
+      <label>Your full legal name (needed only if you agree) <input type="text" id="bg-name" maxlength="200"></label>
+      <p><button id="bg-yes">I agree</button> <button id="bg-no">No, thank you</button> <span id="bg-status" class="note"></span></p>
+    </div>
+    <p><button id="delete" class="note">Delete my data</button></p>  </div>
 
 </main>
 <script>
@@ -163,6 +186,56 @@
     if (el("read-aloud").checked) speakQuestion(lastQuestion);
     else if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   });
+  // ---- Optional details (shown after the interview ends) ----
+  let voluntaryBuilt = false;
+  function fillSelect(select, entries) {
+    select.replaceChildren(...entries.map((e) => { const option = document.createElement("option"); option.value = e.value; option.textContent = e.label; return option; }));
+    select.value = "prefer_not_to_say";
+  }
+  function showVoluntary(options) {
+    if (!voluntaryBuilt) {
+      fillSelect(el("v-age"), options.age_bands);
+      fillSelect(el("v-gender"), options.genders);
+      el("v-physical").hidden = !options.physical_requirement;
+      el("v-physical-note").textContent = options.physical_requirement
+        ? "The employer says this job needs: " + options.physical_requirement + ". You may share your height and weight. They are never scored." : "";
+      voluntaryBuilt = true;
+    }
+    el("voluntary").hidden = false;
+  }
+  el("v-save").addEventListener("click", async () => {
+    const body = { session_key: sessionKey, age_band: el("v-age").value, gender: el("v-gender").value };
+    if (!el("v-physical").hidden) { body.height_cm = el("v-height").value || null; body.weight_kg = el("v-weight").value || null; }
+    const r = await post("voluntary", body);
+    el("v-status").className = r.ok ? "note" : "error";
+    el("v-status").textContent = r.ok ? "Saved. Thank you." : (r.data.detail || "Could not save.");
+  });
+  // ---- Document upload and background check answer (shown after the interview, only when the server has them on) ----
+  el("doc-send").addEventListener("click", async () => {
+    const file = el("doc-file").files[0];
+    if (!file) { el("doc-status").className = "error"; el("doc-status").textContent = "Please choose a picture first."; return; }
+    const form = new FormData();
+    form.append("session_key", sessionKey);
+    form.append("file", file);
+    el("doc-send").disabled = true;
+    try {
+      const response = await fetch(`/interview/${encodeURIComponent(token)}/document`, { method: "POST", body: form });
+      const data = await response.json();
+      el("doc-status").className = response.ok ? "note" : "error";
+      el("doc-status").textContent = response.ok
+        ? (data.readable ? "We read: " + [data.credential, data.issuer, data.year].filter(Boolean).join(", ") : "We could not read that document clearly.")
+        : (data.detail || "Could not upload.");
+    } catch (error) { el("doc-status").className = "error"; el("doc-status").textContent = "Could not reach the server."; }
+    el("doc-send").disabled = false;
+  });
+  async function answerBackground(agree) {
+    const r = await post("background-check", { session_key: sessionKey, agree, full_name: el("bg-name").value });
+    el("bg-status").className = r.ok ? "note" : "error";
+    el("bg-status").textContent = r.ok ? (r.data.status === "declined" ? "You said no. Thank you." : "Thank you. The check has started.") : (r.data.detail || "Could not send.");
+    if (r.ok) el("bgcheck").hidden = true;
+  }
+  el("bg-yes").addEventListener("click", () => answerBackground(true));
+  el("bg-no").addEventListener("click", () => answerBackground(false));
   function render(view) {
     if (view.channel === "voice") setupVoice();
     stopListening();
@@ -174,6 +247,9 @@
     el("retry").hidden = true;
     el("answer").value = "";
     window.scrollTo(0, document.body.scrollHeight);
+    if (view.done && view.voluntary) showVoluntary(view.voluntary); else el("voluntary").hidden = true;
+    el("documents").hidden = !(view.done && view.documents_enabled);
+    el("bgcheck").hidden = !(view.done && view.background_check_waiting);
     lastQuestion = view.question || "";
     speakQuestion(lastQuestion);
   }
